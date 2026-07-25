@@ -8,11 +8,50 @@ fn main() -> ExitCode {
 
     match args.get(1).map(String::as_str) {
         Some("tokens") => tokens_cmd(&args[2..]),
+        Some("diff") => diff_cmd(&args[2..]),
         _ => {
             eprintln!("usage: mergetool tokens <file> --json");
+            eprintln!("       mergetool diff <file_a> <file_b> --json");
             ExitCode::FAILURE
         }
     }
+}
+
+fn diff_cmd(args: &[String]) -> ExitCode {
+    let mut paths: Vec<&str> = Vec::new();
+    let mut json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => json = true,
+            other => paths.push(other),
+        }
+    }
+
+    let [path_a, path_b] = paths[..] else {
+        eprintln!("usage: mergetool diff <file_a> <file_b> --json");
+        return ExitCode::FAILURE;
+    };
+    if !json {
+        eprintln!("mergetool diff: only --json output is supported");
+        return ExitCode::FAILURE;
+    }
+
+    let a = match fs::read(path_a) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("mergetool diff: {path_a}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let b = match fs::read(path_b) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("mergetool diff: {path_b}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    write_json(&mergetool_cli::diff_json(&a, &b), "mergetool diff")
 }
 
 fn tokens_cmd(args: &[String]) -> ExitCode {
@@ -42,11 +81,14 @@ fn tokens_cmd(args: &[String]) -> ExitCode {
         }
     };
 
-    let value = mergetool_cli::tokens_json(&bytes);
-    let rendered = match serde_json::to_vec(&value) {
+    write_json(&mergetool_cli::tokens_json(&bytes), "mergetool tokens")
+}
+
+fn write_json(value: &serde_json::Value, prog: &str) -> ExitCode {
+    let rendered = match serde_json::to_vec(value) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("mergetool tokens: failed to serialize output: {e}");
+            eprintln!("{prog}: failed to serialize output: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -57,7 +99,7 @@ fn tokens_cmd(args: &[String]) -> ExitCode {
         .and_then(|_| lock.write_all(b"\n"))
         .is_err()
     {
-        eprintln!("mergetool tokens: failed to write output");
+        eprintln!("{prog}: failed to write output");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
