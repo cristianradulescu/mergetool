@@ -38,18 +38,13 @@ writing:
 | Display grid + decision model | ✅ done |
 | Neovim binding + three-pane view | ✅ done |
 | Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
-| CI matrix, release build/packaging, first-load download | ✅ workflows + download logic written; **not yet published/run** — see note below |
 | `git mergetool` driver, standalone TUI | 🚧 not yet built |
 
-This repo hasn't been pushed to a real GitHub remote yet, so
-`.github/workflows/ci.yml` and `release.yml` have never actually run, and
-`lua/mergetool/download.lua`'s network path has never fetched a real
-release asset — only the parts of it that don't require one (target-triple
-detection, archive extraction, "skip the network on a cache hit") are
-covered by `scripts/test_download.lua`. Both workflows do pass
-[`actionlint`](https://github.com/rhysd/actionlint). Once this is pushed
-and tagged, update `lua/mergetool/download.default_repo` to the real
-`owner/repo`.
+This is a personal-use tool, at least for now: there's no CI, no release
+packaging, and no prebuilt binaries — you build it yourself (see
+"Building it" below) and point Neovim at your own build. `make check` (see
+"Development") is the closest thing to CI: run it yourself before
+committing.
 
 **In short: today you can open a real conflicted file from a git repo,
 resolve it — by keymap or by hand-editing — and save it, which stages it
@@ -334,17 +329,20 @@ desync" guarantee both this view and `resolve()` are built around.
 
 ## Development
 
+No CI — `make check` is what you run yourself before committing:
+
 ```bash
-cargo test --workspace                                   # all unit/property/snapshot tests
-cargo clippy --workspace --all-targets -- -D warnings     # lint
-cargo fmt --all                                           # format Rust
-stylua lua/ scripts/                                      # format Lua
-nvim --headless -u NONE -l scripts/test_headless.lua      # Neovim-side smoke test (view/navigate)
-nvim --headless -u NONE -l scripts/test_e2e_resolve.lua   # end-to-end: real repo, real conflict, resolve+save+git add
-nvim --headless -u NONE -l scripts/test_download.lua      # platform detection + archive install (no network)
-cargo fuzz run tokenizer -- -max_total_time=60             # fuzz the tokenizer
-cargo fuzz run coalesce -- -max_total_time=60               # fuzz the three-way coalescer
-actionlint .github/workflows/*.yml                         # lint the CI/release workflows
+make build        # cargo build --workspace (debug)
+make release       # cargo build --workspace --release
+make test          # cargo test --workspace
+make clippy        # cargo clippy --workspace --all-targets -- -D warnings
+make fmt           # cargo fmt --all + stylua
+make fmt-check     # both of the above, check-only
+make lua-test      # builds, then runs the Neovim headless tests (view/navigate + full resolve e2e)
+make check         # fmt-check + clippy + test + lua-test — the pre-commit gate
+make fuzz-tokenizer   # short (60s) local fuzz run
+make fuzz-coalesce    # short (60s) local fuzz run
+make clean         # cargo clean
 ```
 
 See `CLAUDE.md` for the full architecture, the milestone plan, and the

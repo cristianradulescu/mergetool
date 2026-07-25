@@ -206,7 +206,7 @@ being trustworthy.
 - [ ] **M5** Display grid + decision state machine + provenance. *Exit: snapshot-stable JSON grid. **API freeze point.***
 - [ ] **M6** mlua binding + read-only three-pane Neovim view. *Exit: navigate a real conflict with no desync.*
 - [ ] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
-- [ ] **M8** Distribution: CI matrix, release assets, first-load download.
+- [ ] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
 - [ ] **M9+** Standalone TUI, `git mergetool` driver, treesitter-aware refinement.
 
 Do not start M6 until the M5 API has stopped moving. A throwaway Lua spike during
@@ -216,8 +216,8 @@ around it.
 
 ## Open questions
 
-- Whether to ship a pure-Lua fallback implementation for users without a prebuilt
-  binary (the `blink.cmp` pattern). It means maintaining two implementations of
-  the basic path. Deferred to M8; skipping it is a defensible choice.
+- Distribution beyond "build it yourself" (prebuilt binaries, a pure-Lua fallback
+  a la `blink.cmp`, CI) is out of scope for now — personal-use tool, first version.
+  Revisit if/when this is ever meant for other users.
 - Narrow-window layout modes (two-pane, unified). Deferred past M7.
 - Crate/plugin name is provisional.
