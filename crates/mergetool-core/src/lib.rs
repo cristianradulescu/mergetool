@@ -1,5 +1,6 @@
 pub mod diff;
 pub mod intern;
+pub mod refine;
 pub mod three_way;
 
 pub use diff::{diff as diff_ids, Hunk};
