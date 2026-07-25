@@ -1,0 +1,92 @@
+name: Release
+
+# Builds native binaries for every platform the Neovim plugin's
+# download.lua knows how to fetch (see lua/mergetool/platform.lua for the
+# naming this must match) and attaches them to the GitHub release for the
+# pushed tag. Every target below runs on a runner *native* to that
+# platform/arch, so this is a normal build, not a cross-compile.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.triple }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            triple: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            triple: aarch64-unknown-linux-gnu
+          - os: macos-latest # Apple Silicon
+            triple: aarch64-apple-darwin
+          - os: macos-15-intel # Intel
+            triple: x86_64-apple-darwin
+          - os: windows-latest
+            triple: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.triple }}
+
+      - name: Build
+        run: cargo build --release -p mergetool-cli -p mergetool-lua
+
+      - name: Package (unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ext="so"
+          if [ "${{ runner.os }}" = "macOS" ]; then ext="dylib"; fi
+          stage="$(mktemp -d)/mergetool-${{ matrix.triple }}"
+          mkdir -p "$stage"
+          cp target/release/mergetool "$stage/"
+          cp "target/release/libmergetool_core.$ext" "$stage/"
+          tar -czf "mergetool-${{ matrix.triple }}.tar.gz" -C "$(dirname "$stage")" "$(basename "$stage")"
+
+      - name: Package (windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "mergetool-${{ matrix.triple }}"
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item target/release/mergetool.exe $stage/
+          Copy-Item target/release/mergetool_core.dll $stage/
+          Compress-Archive -Path "$stage/*" -DestinationPath "mergetool-${{ matrix.triple }}.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mergetool-${{ matrix.triple }}
+          path: |
+            mergetool-${{ matrix.triple }}.tar.gz
+            mergetool-${{ matrix.triple }}.zip
+          if-no-files-found: ignore
+
+  release:
+    name: publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

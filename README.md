@@ -38,8 +38,18 @@ writing:
 | Display grid + decision model | ✅ done |
 | Neovim binding + three-pane view | ✅ done |
 | Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
+| CI matrix, release build/packaging, first-load download | ✅ workflows + download logic written; **not yet published/run** — see note below |
 | `git mergetool` driver, standalone TUI | 🚧 not yet built |
-| Prebuilt binary distribution | 🚧 not yet built |
+
+This repo hasn't been pushed to a real GitHub remote yet, so
+`.github/workflows/ci.yml` and `release.yml` have never actually run, and
+`lua/mergetool/download.lua`'s network path has never fetched a real
+release asset — only the parts of it that don't require one (target-triple
+detection, archive extraction, "skip the network on a cache hit") are
+covered by `scripts/test_download.lua`. Both workflows do pass
+[`actionlint`](https://github.com/rhysd/actionlint). Once this is pushed
+and tagged, update `lua/mergetool/download.default_repo` to the real
+`owner/repo`.
 
 **In short: today you can open a real conflicted file from a git repo,
 resolve it — by keymap or by hand-editing — and save it, which stages it
@@ -331,8 +341,10 @@ cargo fmt --all                                           # format Rust
 stylua lua/ scripts/                                      # format Lua
 nvim --headless -u NONE -l scripts/test_headless.lua      # Neovim-side smoke test (view/navigate)
 nvim --headless -u NONE -l scripts/test_e2e_resolve.lua   # end-to-end: real repo, real conflict, resolve+save+git add
+nvim --headless -u NONE -l scripts/test_download.lua      # platform detection + archive install (no network)
 cargo fuzz run tokenizer -- -max_total_time=60             # fuzz the tokenizer
 cargo fuzz run coalesce -- -max_total_time=60               # fuzz the three-way coalescer
+actionlint .github/workflows/*.yml                         # lint the CI/release workflows
 ```
 
 See `CLAUDE.md` for the full architecture, the milestone plan, and the
