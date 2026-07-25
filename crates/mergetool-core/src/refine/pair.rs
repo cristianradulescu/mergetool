@@ -37,11 +37,30 @@ const SIMILARITY_THRESHOLD: f64 = 0.5;
 /// unpaired than to force together.
 const GAP_COST: f64 = 0.3;
 
+/// Strips a trailing line terminator. Real callers pass `Doc::raw` lines,
+/// which keep their terminator — without stripping it here, two totally
+/// unrelated one-character lines sharing the same `"\n"` would score a
+/// spuriously high similarity (half the bytes "matching") just from the
+/// terminator, independent of content.
+fn strip_eol(line: &[u8]) -> &[u8] {
+    let mut end = line.len();
+    if end > 0 && line[end - 1] == b'\n' {
+        end -= 1;
+        if end > 0 && line[end - 1] == b'\r' {
+            end -= 1;
+        }
+    }
+    &line[..end]
+}
+
 /// Cheap line-similarity score in `[0, 1]`: proportion of each line covered
 /// by a common prefix and suffix. Not a real edit distance — this only
 /// needs to rank "obviously the same line, lightly edited" above
 /// "unrelated", not measure exact similarity.
 fn similarity(a: &[u8], b: &[u8]) -> f64 {
+    let a = strip_eol(a);
+    let b = strip_eol(b);
+
     if a.is_empty() && b.is_empty() {
         return 1.0;
     }

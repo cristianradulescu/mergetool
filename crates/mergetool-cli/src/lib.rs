@@ -1,6 +1,6 @@
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use mergetool_core::{Doc, Interner};
+use mergetool_core::{Doc, Interner, Provenance, RegionKind, Session};
 use serde_json::{json, Value};
 
 /// Diffs the exact (non-normalized) lines of two byte buffers and returns the
@@ -50,6 +50,80 @@ pub fn tokens_json(bytes: &[u8]) -> Value {
         .collect();
 
     json!({ "lines": lines })
+}
+
+fn range_json(r: &std::ops::Range<usize>) -> Value {
+    json!({ "start": r.start, "end": r.end })
+}
+
+fn region_kind_json(kind: RegionKind) -> &'static str {
+    match kind {
+        RegionKind::Same => "same",
+        RegionKind::Ours => "ours",
+        RegionKind::Theirs => "theirs",
+        RegionKind::BothEqual => "both_equal",
+        RegionKind::Conflict => "conflict",
+    }
+}
+
+fn provenance_json(p: Provenance) -> &'static str {
+    match p {
+        Provenance::Unchanged => "unchanged",
+        Provenance::Both => "both",
+        Provenance::Ours => "ours",
+        Provenance::Theirs => "theirs",
+    }
+}
+
+/// Opens a session over `base`/`ours`/`theirs`, decides every `Conflict`
+/// region per `decisions` (region index -> `"ours"` or `"theirs"`), and
+/// renders `{ regions, grid, result }` as JSON. This is the M5 exit
+/// criterion's artifact: a snapshot-stable JSON view of the whole
+/// grid/decision/provenance model, ahead of any editor integration.
+pub fn merge_json(base: &[u8], ours: &[u8], theirs: &[u8], decisions: &[(usize, &str)]) -> Value {
+    let mut session = Session::open(base, ours, theirs);
+    for &(idx, side) in decisions {
+        let side = match side {
+            "ours" => mergetool_core::Side::Ours,
+            "theirs" => mergetool_core::Side::Theirs,
+            other => panic!("unknown decision side: {other}"),
+        };
+        session.decide(idx, side);
+    }
+
+    let regions: Vec<Value> = session
+        .regions()
+        .iter()
+        .map(|r| {
+            json!({
+                "kind": region_kind_json(r.kind),
+                "base": range_json(&r.base),
+                "ours": range_json(&r.ours),
+                "theirs": range_json(&r.theirs),
+            })
+        })
+        .collect();
+
+    let grid: Vec<Value> = session
+        .grid()
+        .into_iter()
+        .map(|row| {
+            json!({
+                "l": row.l,
+                "c": row.c,
+                "r": row.r,
+                "region": row.region,
+            })
+        })
+        .collect();
+
+    let (lines, provenance) = session.result();
+    let result = json!({
+        "lines": lines.iter().map(|l| B64.encode(l)).collect::<Vec<_>>(),
+        "provenance": provenance.into_iter().map(provenance_json).collect::<Vec<_>>(),
+    });
+
+    json!({ "regions": regions, "grid": grid, "result": result })
 }
 
 /// Inverse of `tokens_json`: concatenates the decoded raw line bytes back into

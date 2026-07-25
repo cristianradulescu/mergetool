@@ -1,0 +1,114 @@
+---
+source: crates/mergetool-cli/tests/snapshot_grid.rs
+expression: json
+---
+{
+  "grid": [
+    {
+      "c": 0,
+      "l": 0,
+      "r": 0,
+      "region": 0
+    },
+    {
+      "c": 1,
+      "l": 1,
+      "r": 1,
+      "region": 0
+    },
+    {
+      "c": null,
+      "l": 2,
+      "r": 2,
+      "region": 1
+    },
+    {
+      "c": 2,
+      "l": 3,
+      "r": 3,
+      "region": 2
+    },
+    {
+      "c": 3,
+      "l": 4,
+      "r": 4,
+      "region": 3
+    }
+  ],
+  "regions": [
+    {
+      "base": {
+        "end": 2,
+        "start": 0
+      },
+      "kind": "same",
+      "ours": {
+        "end": 2,
+        "start": 0
+      },
+      "theirs": {
+        "end": 2,
+        "start": 0
+      }
+    },
+    {
+      "base": {
+        "end": 2,
+        "start": 2
+      },
+      "kind": "conflict",
+      "ours": {
+        "end": 3,
+        "start": 2
+      },
+      "theirs": {
+        "end": 3,
+        "start": 2
+      }
+    },
+    {
+      "base": {
+        "end": 2,
+        "start": 2
+      },
+      "kind": "both_equal",
+      "ours": {
+        "end": 4,
+        "start": 3
+      },
+      "theirs": {
+        "end": 4,
+        "start": 3
+      }
+    },
+    {
+      "base": {
+        "end": 3,
+        "start": 2
+      },
+      "kind": "same",
+      "ours": {
+        "end": 5,
+        "start": 4
+      },
+      "theirs": {
+        "end": 5,
+        "start": 4
+      }
+    }
+  ],
+  "result": {
+    "lines": [
+      "Zm4gZigpIHsK",
+      "ICAgIGEoKTsK",
+      "ICAgIHNoYXJlZCgpOwo=",
+      "fQo="
+    ],
+    "provenance": [
+      "unchanged",
+      "unchanged",
+      "both",
+      "unchanged"
+    ]
+  }
+}

@@ -1,0 +1,189 @@
+---
+source: crates/mergetool-cli/tests/snapshot_grid.rs
+expression: json
+---
+{
+  "grid": [
+    {
+      "c": 0,
+      "l": 0,
+      "r": 0,
+      "region": 0
+    },
+    {
+      "c": null,
+      "l": null,
+      "r": 1,
+      "region": 1
+    },
+    {
+      "c": 1,
+      "l": 1,
+      "r": null,
+      "region": 1
+    },
+    {
+      "c": 2,
+      "l": 2,
+      "r": 2,
+      "region": 2
+    },
+    {
+      "c": 3,
+      "l": null,
+      "r": 3,
+      "region": 3
+    },
+    {
+      "c": null,
+      "l": 3,
+      "r": null,
+      "region": 3
+    },
+    {
+      "c": 4,
+      "l": 4,
+      "r": 4,
+      "region": 4
+    },
+    {
+      "c": 5,
+      "l": 5,
+      "r": 5,
+      "region": 5
+    },
+    {
+      "c": 6,
+      "l": 6,
+      "r": 6,
+      "region": 6
+    }
+  ],
+  "regions": [
+    {
+      "base": {
+        "end": 1,
+        "start": 0
+      },
+      "kind": "same",
+      "ours": {
+        "end": 1,
+        "start": 0
+      },
+      "theirs": {
+        "end": 1,
+        "start": 0
+      }
+    },
+    {
+      "base": {
+        "end": 2,
+        "start": 1
+      },
+      "kind": "ours",
+      "ours": {
+        "end": 2,
+        "start": 1
+      },
+      "theirs": {
+        "end": 2,
+        "start": 1
+      }
+    },
+    {
+      "base": {
+        "end": 3,
+        "start": 2
+      },
+      "kind": "same",
+      "ours": {
+        "end": 3,
+        "start": 2
+      },
+      "theirs": {
+        "end": 3,
+        "start": 2
+      }
+    },
+    {
+      "base": {
+        "end": 4,
+        "start": 3
+      },
+      "kind": "theirs",
+      "ours": {
+        "end": 4,
+        "start": 3
+      },
+      "theirs": {
+        "end": 4,
+        "start": 3
+      }
+    },
+    {
+      "base": {
+        "end": 5,
+        "start": 4
+      },
+      "kind": "same",
+      "ours": {
+        "end": 5,
+        "start": 4
+      },
+      "theirs": {
+        "end": 5,
+        "start": 4
+      }
+    },
+    {
+      "base": {
+        "end": 5,
+        "start": 5
+      },
+      "kind": "both_equal",
+      "ours": {
+        "end": 6,
+        "start": 5
+      },
+      "theirs": {
+        "end": 6,
+        "start": 5
+      }
+    },
+    {
+      "base": {
+        "end": 6,
+        "start": 5
+      },
+      "kind": "conflict",
+      "ours": {
+        "end": 7,
+        "start": 6
+      },
+      "theirs": {
+        "end": 7,
+        "start": 6
+      }
+    }
+  ],
+  "result": {
+    "lines": [
+      "YWxwaGEK",
+      "QkVUQV9PVVJTCg==",
+      "c2VwCg==",
+      "R0FNTUFfVEhFSVJTCg==",
+      "ZGVsdGEK",
+      "TkVXX1NIQVJFRAo=",
+      "T1VSU19FTkQK"
+    ],
+    "provenance": [
+      "unchanged",
+      "ours",
+      "unchanged",
+      "theirs",
+      "unchanged",
+      "both",
+      "ours"
+    ]
+  }
+}
