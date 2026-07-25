@@ -36,15 +36,19 @@ writing:
 | Conflict shrinking (zealous trim, indent heuristic) | ✅ done |
 | Intra-line / sub-word highlighting | ✅ done |
 | Display grid + decision model | ✅ done |
-| Neovim binding + **read-only** three-pane view | ✅ done |
-| Editable center pane, keymaps, save + `git add` | 🚧 not yet built |
+| Neovim binding + three-pane view | ✅ done |
+| Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
 | `git mergetool` driver, standalone TUI | 🚧 not yet built |
 | Prebuilt binary distribution | 🚧 not yet built |
 
-**In short: today you can inspect and navigate a real conflict in Neovim,
-and drive the whole algorithm from the command line as JSON. You can't yet
-resolve a conflict and save the result through the plugin** — that's the
-next milestone. Everything below documents what exists right now.
+**In short: today you can open a real conflicted file from a git repo,
+resolve it — by keymap or by hand-editing — and save it, which stages it
+via `git add` automatically. You can also drive the whole algorithm from
+the command line as JSON.** What's missing is convenience wiring: there's
+no `git mergetool` driver yet (so `git mergetool` itself won't launch this
+tool), no standalone TUI, and no prebuilt binaries — you invoke it
+directly via Lua for now. Everything below documents what exists right
+now.
 
 ## How it works, in one picture
 
@@ -224,10 +228,6 @@ this tool narrows it down.
 
 ## Using the Neovim plugin
 
-> Read-only for now (see Status above) — you can look at a conflict and
-> jump between conflicts, but not yet edit and save through the plugin.
-> Until M7 lands, treat this as a preview of the three-pane view.
-
 Add this repo's `lua/` directory to your `runtimepath`, or symlink
 `lua/mergetool` into your plugin manager's install path. The plugin finds
 its own native module automatically (it looks in this repo's
@@ -239,48 +239,88 @@ for local development.
 vim.opt.runtimepath:append("/path/to/conflict-tool")
 ```
 
-Then, from Lua (there are no keymaps or a user command yet — that's M7):
+There's no `git mergetool` driver or user command yet (that's a later
+milestone), so for now you call into Lua directly. After a `git merge` (or
+`rebase`/`cherry-pick`) leaves a file conflicted:
+
+```lua
+local state = require("mergetool.resolve").resolve("path/to/conflicted_file.rs")
+-- or, in a repo other than the current working directory:
+-- require("mergetool.resolve").resolve("path/to/file.rs", "/path/to/repo")
+```
+
+This reads the file's base/ours/theirs content straight from the git
+index (never from the `<<<<<<<` marker text sitting in the worktree),
+opens a tab with three windows, and wires up keymaps, live editing, and
+autosave-to-git:
+
+```
+┌─────────────── tab ────────────────────────────────────────────────┐
+│   ours (left)     │   result (center) — real, editable │  theirs   │
+│───────────────────┼─────────────────────────────────────┼──────────│
+│ fn greet() {       │ fn greet() {                        │fn greet(│
+│  println!(         │! ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│ println!│
+│   "Hello, world!");│    (nothing here yet — conflict      │  "Hi th │
+│ }                  │     unresolved, gutter marks it "!") │ }       │
+│                    │ }                                    │        │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+Left and right are always the real, read-only `ours`/`theirs` file
+content. The **center pane is a real, normal buffer backed by the actual
+file on disk** — you can navigate, type, delete, paste in it like any
+other buffer, and `:w` saves it for real. Wherever a pane has no
+corresponding line — like the conflict above, still undecided — the
+plugin pads the *other* panes with `virt_lines` (virtual, non-editable)
+instead of a blank real line, so scrolling stays in lock-step without
+polluting anyone's actual buffer content.
+
+Default keymaps, active in all three windows unless you remap them:
+
+| Keys | Action |
+|---|---|
+| `]c` / `[c` | jump to the next / previous conflict, keeping all three panes aligned |
+| `co` | accept **o**urs for the conflict under the cursor (center window only) |
+| `ct` | accept **t**heirs for the conflict under the cursor (center window only) |
+
+You can also just edit the center buffer directly instead of using `co`/
+`ct` — type over a conflict, delete it, write something new. Either way
+counts as resolving it. A gutter sign marks each region: `!` for a
+conflict still awaiting a decision, `M` for one you've hand-edited. Once
+every conflict has a decision or a hand-edit, save normally:
+
+```vim
+:w
+```
+
+Saving writes the real file (this is a normal Neovim buffer, so any of
+the usual ways to write it work) and then automatically runs `git add` on
+it — that's the whole "resolve, save, stage" loop, no extra step needed.
+If you `:w` while conflicts remain, the file still saves; git just won't
+consider it resolved until every hunk has been decided one way or
+another (there's no hard block on saving early — that's intentional, it's
+still your file).
+
+### The lower-level, read-only view
+
+If you just want to look at a merge without touching git or the
+worktree — e.g. reviewing three arbitrary files — `mergetool.view.open`
+gives you the same three-pane layout read-only, center pane included,
+with no git integration:
 
 ```lua
 local view = require("mergetool.view")
 local navigate = require("mergetool.navigate")
 
 local state = view.open("base.rs", "ours.rs", "theirs.rs")
-
-navigate.next_conflict(state)  -- jump to the first conflict
-navigate.next_conflict(state)  -- jump to the next one after that
-navigate.prev_conflict(state)  -- jump back
+navigate.next_conflict(state)
+navigate.prev_conflict(state)
 ```
-
-`view.open` opens a new tab with three vertical windows:
-
-```
-┌─────────────── tab ────────────────────────────────────────────────┐
-│   ours (left)     │   result (center)    │   theirs (right)        │
-│───────────────────┼───────────────────────┼──────────────────────  │
-│ fn greet() {       │ fn greet() {          │ fn greet() {           │
-│  println!(         │┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄│  println!(             │
-│   "Hello, world!");│  (nothing shown yet — │   "Hi there");         │
-│ }                  │   conflict undecided) │ }                     │
-│                    │ }                     │                       │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-Left and right are always the real `ours`/`theirs` file content —
-never synthetic. Wherever one pane has no corresponding line (like the
-dashed gap above, where the center pane has nothing to show for an
-undecided conflict), the plugin pads the *others* with `virt_lines`
-(virtual, non-editable lines) instead of inserting a blank real line, so
-that:
-
-- scrolling stays visually in lock-step across all three windows, and
-- the side panes' actual buffer content is always byte-identical to the
-  real files, never polluted with fake blank lines.
 
 `navigate.next_conflict`/`prev_conflict` jump all three windows to the
-same aligned row and pin it to the top of the window (`zt`), so you never
-end up with one pane showing a different part of the file than the
-others — this is the "no desync" guarantee the plugin is built around.
+same aligned row and pin it to the top (`zt`), so you never end up with
+one pane showing a different part of the file than the others — the "no
+desync" guarantee both this view and `resolve()` are built around.
 
 ## Development
 
@@ -289,7 +329,8 @@ cargo test --workspace                                   # all unit/property/sna
 cargo clippy --workspace --all-targets -- -D warnings     # lint
 cargo fmt --all                                           # format Rust
 stylua lua/ scripts/                                      # format Lua
-nvim --headless -u NONE -l scripts/test_headless.lua      # Neovim-side smoke test
+nvim --headless -u NONE -l scripts/test_headless.lua      # Neovim-side smoke test (view/navigate)
+nvim --headless -u NONE -l scripts/test_e2e_resolve.lua   # end-to-end: real repo, real conflict, resolve+save+git add
 cargo fuzz run tokenizer -- -max_total_time=60             # fuzz the tokenizer
 cargo fuzz run coalesce -- -max_total_time=60               # fuzz the three-way coalescer
 ```
