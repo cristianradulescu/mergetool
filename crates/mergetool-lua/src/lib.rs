@@ -192,6 +192,55 @@ impl LuaUserData for LuaSession {
                 Ok(out)
             })
         });
+
+        // `first`/`last_old`/`last_new` are 0-based result-line coordinates,
+        // passed through unmodified — this deliberately mirrors
+        // `nvim_buf_attach`'s `on_lines` callback (`firstline`, `lastline`,
+        // `new_lastline`) exactly, so the Lua side can forward its
+        // arguments straight through with no index arithmetic of its own
+        // to get wrong. Returns the (1-based) indices of regions marked
+        // dirty by this edit.
+        methods.add_method_mut(
+            "update",
+            |lua, this, (first, last_old, last_new): (usize, usize, usize)| {
+                guarded(|| {
+                    let touched = this.0.update(first, last_old, last_new);
+                    let t = lua.create_table()?;
+                    for (i, region_idx) in touched.into_iter().enumerate() {
+                        t.set(i + 1, region_idx + 1)?;
+                    }
+                    Ok(t)
+                })
+            },
+        );
+
+        methods.add_method("is_dirty", |_, this, region_idx: usize| {
+            guarded(|| {
+                let idx = region_idx
+                    .checked_sub(1)
+                    .ok_or_else(|| LuaError::RuntimeError("region index is 1-based".into()))?;
+                Ok(this.0.is_dirty(idx))
+            })
+        });
+
+        methods.add_method("result_range", |lua, this, region_idx: usize| {
+            guarded(|| {
+                let idx = region_idx
+                    .checked_sub(1)
+                    .ok_or_else(|| LuaError::RuntimeError("region index is 1-based".into()))?;
+                range_table(lua, &this.0.result_range(idx))
+            })
+        });
+
+        methods.add_method("unresolved_conflicts", |lua, this, ()| {
+            guarded(|| {
+                let t = lua.create_table()?;
+                for (i, region_idx) in this.0.unresolved_conflicts().into_iter().enumerate() {
+                    t.set(i + 1, region_idx + 1)?;
+                }
+                Ok(t)
+            })
+        });
     }
 }
 

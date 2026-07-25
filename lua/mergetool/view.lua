@@ -1,11 +1,12 @@
---- Read-only three-pane conflict view (M6). Left = ours, center = result,
---- right = theirs. Populates each buffer with that side's real content
---- (never synthetic filler lines — see CLAUDE.md's ownership-split rule)
---- and pads the gaps with `virt_lines` extmarks so all three windows scroll
---- in visual lockstep.
+--- Three-pane conflict view. Left = ours, center = result, right = theirs.
+--- The side panes are always real content from `ours`/`theirs`, read-only,
+--- with `virt_lines` extmarks padding the gaps so all three windows scroll
+--- in visual lockstep (see CLAUDE.md's ownership-split rule: never
+--- synthetic filler *lines*, only virtual ones).
 ---
---- M7 will make the center buffer the user's real, editable file; for now
---- (read-only view) it just shows the auto-resolved result.
+--- The center pane has two modes: a read-only scratch buffer (`M.open`,
+--- the M6 preview) or a real, editable buffer backed by an actual file on
+--- disk (`M.open_resolve`, M7) — the one the user edits and `:w`s.
 
 local mergetool = require("mergetool")
 
@@ -24,7 +25,7 @@ local function strip_eol(line)
 	return (line:gsub("\r?\n$", ""))
 end
 
-local function set_buf_lines(bufnr, raw_lines)
+local function to_display_lines(raw_lines)
 	local display = {}
 	for i, l in ipairs(raw_lines) do
 		display[i] = strip_eol(l)
@@ -32,9 +33,14 @@ local function set_buf_lines(bufnr, raw_lines)
 	if #display == 0 then
 		display = { "" }
 	end
+	return display
+end
+
+local function set_buf_lines(bufnr, raw_lines)
+	local modifiable_before = vim.bo[bufnr].modifiable
 	vim.bo[bufnr].modifiable = true
-	vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, display)
-	vim.bo[bufnr].modifiable = false
+	vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, to_display_lines(raw_lines))
+	vim.bo[bufnr].modifiable = modifiable_before
 end
 
 --- For each grid row, the pane's real (0-based) line at-or-before that
@@ -100,22 +106,25 @@ local function new_scratch_buf()
 	return buf
 end
 
---- Opens the three-pane view for `base`/`ours`/`theirs` file paths in a new
---- tab. Returns a state table used by `mergetool.navigate`.
-function M.open(base_path, ours_path, theirs_path)
+--- Shared setup for both `M.open` (scratch center) and `M.open_resolve`
+--- (real center buffer at `center_path`).
+local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path)
 	local core = mergetool.core()
-	local session = core.open({
-		base = read_file(base_path),
-		ours = read_file(ours_path),
-		theirs = read_file(theirs_path),
-	})
+	local session = core.open({ base = base_bytes, ours = ours_bytes, theirs = theirs_bytes })
 
 	local grid = session:grid()
 	local regions = session:regions()
 
 	vim.cmd("tabnew")
 	local center_win = vim.api.nvim_get_current_win()
-	local center_buf = new_scratch_buf()
+	local center_buf
+	if center_path then
+		center_buf = vim.fn.bufadd(center_path)
+		vim.fn.bufload(center_buf)
+		vim.bo[center_buf].swapfile = false
+	else
+		center_buf = new_scratch_buf()
+	end
 	vim.api.nvim_win_set_buf(center_win, center_buf)
 
 	vim.api.nvim_set_current_win(center_win)
@@ -132,7 +141,12 @@ function M.open(base_path, ours_path, theirs_path)
 
 	set_buf_lines(left_buf, session:ours_lines())
 	set_buf_lines(right_buf, session:theirs_lines())
+
+	vim.bo[center_buf].modifiable = true
 	set_buf_lines(center_buf, session:result().lines)
+	if not center_path then
+		vim.bo[center_buf].modifiable = false
+	end
 
 	apply_fillers(left_buf, compute_fillers(grid, "l"))
 	apply_fillers(center_buf, compute_fillers(grid, "c"))
@@ -152,11 +166,42 @@ function M.open(base_path, ours_path, theirs_path)
 		-- Sentinel meaning "haven't navigated yet" — see navigate.next_conflict
 		-- for why this must be distinct from a real row index.
 		current_row = 0,
+		-- Set by resolve.lua while applying a decision or otherwise
+		-- programmatically editing the center buffer, so its own on_lines
+		-- listener doesn't mistake that for a manual edit.
+		suppress_on_lines = false,
+		-- Once any region has been manually edited, Rust's region line
+		-- numbers for it are advisory only (ownership-split rule) — a
+		-- fresh grid() could misattribute lines around it, so callers must
+		-- stop calling refresh_center_fillers once this is true.
+		any_dirty = false,
 	}
+end
+
+--- Read-only three-pane preview from three file paths (M6).
+function M.open(base_path, ours_path, theirs_path)
+	return open_common(read_file(base_path), read_file(ours_path), read_file(theirs_path), nil)
+end
+
+--- Three-pane resolve view (M7): a real, editable center buffer backed by
+--- `center_path`, with `base_bytes`/`ours_bytes`/`theirs_bytes` already
+--- read from wherever the caller got them (e.g. the git index).
+function M.open_resolve(base_bytes, ours_bytes, theirs_bytes, center_path)
+	return open_common(base_bytes, ours_bytes, theirs_bytes, center_path)
+end
+
+--- Recomputes and reapplies just the center pane's virt_lines fillers from
+--- a fresh grid(). Only correct while `state.any_dirty` is false — see
+--- that field's doc comment.
+function M.refresh_center_fillers(state)
+	state.grid = state.session:grid()
+	apply_fillers(state.buffers.center, compute_fillers(state.grid, "c"))
+	state.eff_c = build_effective(state.grid, "c")
 end
 
 M._strip_eol = strip_eol
 M._compute_fillers = compute_fillers
 M._build_effective = build_effective
+M._apply_fillers = apply_fillers
 
 return M

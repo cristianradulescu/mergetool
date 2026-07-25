@@ -45,6 +45,19 @@ pub struct Session {
     /// meaningful where `regions[i].kind == Conflict`; `None` there means
     /// undecided.
     decisions: Vec<Option<Side>>,
+    /// Current center/result-line range per region. Starts as the
+    /// auto-resolved layout computed at `open`; `decide` updates the
+    /// deciding region's range (and shifts every region after it); `update`
+    /// — the `on_lines` delta from the real editable center buffer — marks
+    /// whatever region(s) it overlaps `dirty` and shifts ranges after the
+    /// edit. This is bookkeeping only: the bytes themselves live in the
+    /// editor buffer, per the ownership-split rule.
+    result_ranges: Vec<Range<usize>>,
+    /// Per-region: true once the user has manually edited its result
+    /// content. Rust then stops asserting anything about that region's
+    /// bytes — `result_ranges[i]` becomes advisory position bookkeeping
+    /// only, re-derived from further `update` calls, not from `decisions`.
+    dirty: Vec<bool>,
 }
 
 impl Session {
@@ -60,6 +73,8 @@ impl Session {
             indent_insensitive_eq(a, b)
         });
         let decisions = vec![None; regions.len()];
+        let result_ranges = initial_ranges(&regions, &decisions);
+        let dirty = vec![false; regions.len()];
 
         Session {
             base: base_doc,
@@ -67,6 +82,8 @@ impl Session {
             theirs: theirs_doc,
             regions,
             decisions,
+            result_ranges,
+            dirty,
         }
     }
 
@@ -116,7 +133,9 @@ impl Session {
 
     /// Resolves a `Conflict` region to one side. Returns the result-line
     /// range (old and new span, unioned) that changed, so callers know
-    /// exactly what to re-render — never "recompute everything".
+    /// exactly what to re-render — never "recompute everything". Clears
+    /// `dirty` for this region: re-deciding a manually-edited conflict
+    /// discards the manual edit and goes back to tracked content.
     ///
     /// Panics if `region_idx` isn't a `Conflict` region; deciding a region
     /// that was never in dispute isn't a valid frontend action.
@@ -127,17 +146,93 @@ impl Session {
             "only Conflict regions can be decided"
         );
 
-        let start: usize = self.regions[..region_idx]
-            .iter()
-            .enumerate()
-            .map(|(i, r)| contributed_len(r, self.decisions[i]))
-            .sum();
-        let old_len = contributed_len(&self.regions[region_idx], self.decisions[region_idx]);
+        let old_range = self.result_ranges[region_idx].clone();
         let new_len = contributed_len(&self.regions[region_idx], Some(side));
+        let new_end = old_range.start + new_len;
+        let delta = new_end as isize - old_range.end as isize;
 
         self.decisions[region_idx] = Some(side);
+        self.dirty[region_idx] = false;
+        self.result_ranges[region_idx] = old_range.start..new_end;
 
-        start..start + old_len.max(new_len)
+        if delta != 0 {
+            for r in &mut self.result_ranges[region_idx + 1..] {
+                r.start = (r.start as isize + delta) as usize;
+                r.end = (r.end as isize + delta) as usize;
+            }
+        }
+
+        old_range.start..old_range.end.max(new_end)
+    }
+
+    /// Feeds an `on_lines`-style delta from the real center buffer into the
+    /// session: `[first, last_old)` (result-line coordinates) was replaced
+    /// by `last_new - first` new lines. Only position bookkeeping is
+    /// tracked here — the content itself is never passed in, since Lua
+    /// owns those bytes (see the module docs); Rust only needs to know
+    /// *where* regions now are and *whether* they still match a known
+    /// side.
+    ///
+    /// Marks every region whose current range overlaps the edit `dirty`
+    /// and shifts every region after the edit by the length delta. Returns
+    /// the indices of regions marked dirty by this call.
+    pub fn update(&mut self, first: usize, last_old: usize, last_new: usize) -> Vec<usize> {
+        let delta = last_new as isize - last_old as isize;
+        let mut touched = Vec::new();
+
+        for i in 0..self.regions.len() {
+            let r = self.result_ranges[i].clone();
+            let overlaps = (r.start < last_old && r.end > first)
+                || (r.start == r.end && r.start >= first && r.start <= last_old);
+            if overlaps {
+                self.dirty[i] = true;
+                touched.push(i);
+            } else if r.start >= last_old {
+                let start = (r.start as isize + delta) as usize;
+                let end = (r.end as isize + delta) as usize;
+                self.result_ranges[i] = start..end;
+            }
+        }
+
+        if let Some(&first_touched) = touched.first() {
+            // The edit may span several regions at once (e.g. a selection
+            // replace crossing a region boundary); there's no principled
+            // way to re-split it without re-running the diff, so the whole
+            // edited span is attributed to the first touched region and
+            // the rest collapse to empty at the edit's new end.
+            self.result_ranges[first_touched] = first..last_new;
+            for &i in &touched[1..] {
+                self.result_ranges[i] = last_new..last_new;
+            }
+        }
+
+        touched
+    }
+
+    /// Whether `region_idx` has been manually edited since it was last
+    /// `decide`d (or, for non-`Conflict` regions, since `open`).
+    pub fn is_dirty(&self, region_idx: usize) -> bool {
+        self.dirty[region_idx]
+    }
+
+    /// `region_idx`'s current range in result-line coordinates.
+    pub fn result_range(&self, region_idx: usize) -> Range<usize> {
+        self.result_ranges[region_idx].clone()
+    }
+
+    /// Indices of `Conflict` regions with no decision yet *and* no manual
+    /// edit — a region the user hand-edited without ever calling `decide`
+    /// still counts as resolved: they clearly handled it, just not through
+    /// that action.
+    pub fn unresolved_conflicts(&self) -> Vec<usize> {
+        self.regions
+            .iter()
+            .enumerate()
+            .filter(|(i, r)| {
+                r.kind == RegionKind::Conflict && self.decisions[*i].is_none() && !self.dirty[*i]
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// Materializes the current result: lines plus per-line provenance.
@@ -190,6 +285,17 @@ fn contributed_len(region: &Region, decision: Option<Side>) -> usize {
         Some(Provenance::Theirs) => region.theirs.len(),
         Some(_) => region.ours.len(),
     }
+}
+
+fn initial_ranges(regions: &[Region], decisions: &[Option<Side>]) -> Vec<Range<usize>> {
+    let mut ranges = Vec::with_capacity(regions.len());
+    let mut pos = 0;
+    for (i, r) in regions.iter().enumerate() {
+        let len = contributed_len(r, decisions[i]);
+        ranges.push(pos..pos + len);
+        pos += len;
+    }
+    ranges
 }
 
 #[cfg(test)]
@@ -259,5 +365,108 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].ours_line, 0);
         assert_eq!(pairs[0].theirs_line, 0);
+    }
+
+    fn two_conflicts_session() -> Session {
+        // regions: 0=conflict(a), 1=same(same1,b,same2), 2=conflict(c)
+        Session::open(
+            b"a\nsame1\nb\nsame2\nc\n",
+            b"OURS_A\nsame1\nb\nsame2\nOURS_C\n",
+            b"THEIRS_A\nsame1\nb\nsame2\nTHEIRS_C\n",
+        )
+    }
+
+    #[test]
+    fn unresolved_conflicts_lists_undecided_regions_only() {
+        let s = two_conflicts_session();
+        assert_eq!(s.unresolved_conflicts(), vec![0, 2]);
+    }
+
+    #[test]
+    fn deciding_shrinks_unresolved_conflicts() {
+        let mut s = two_conflicts_session();
+        s.decide(0, Side::Ours);
+        assert_eq!(s.unresolved_conflicts(), vec![2]);
+        s.decide(2, Side::Theirs);
+        assert!(s.unresolved_conflicts().is_empty());
+    }
+
+    #[test]
+    fn manually_editing_an_undecided_conflict_counts_as_resolved() {
+        let mut s = two_conflicts_session();
+        // Region 0's undecided range is 0..0 (a conflict contributes no
+        // result lines until decided); typing right at that position is
+        // exactly what a real on_lines insert at line 0 reports.
+        assert_eq!(s.result_range(0), 0..0);
+        let touched = s.update(0, 0, 1);
+        assert_eq!(touched, vec![0]);
+        assert!(s.is_dirty(0));
+        assert_eq!(s.unresolved_conflicts(), vec![2]);
+    }
+
+    #[test]
+    fn update_marks_touched_region_dirty_and_shifts_others() {
+        let mut s = two_conflicts_session();
+        s.decide(0, Side::Ours);
+        s.decide(2, Side::Ours);
+        assert_eq!(s.result_range(0), 0..1);
+        assert_eq!(s.result_range(1), 1..4);
+        assert_eq!(s.result_range(2), 4..5);
+        assert!(!s.is_dirty(0) && !s.is_dirty(1) && !s.is_dirty(2));
+
+        // Simulate an on_lines edit that replaces result line 0 with two
+        // lines (e.g. the user typed a newline into "OURS_A").
+        let touched = s.update(0, 1, 2);
+
+        assert_eq!(touched, vec![0]);
+        assert!(s.is_dirty(0));
+        assert!(!s.is_dirty(1));
+        assert!(!s.is_dirty(2));
+        assert_eq!(s.result_range(0), 0..2);
+        assert_eq!(s.result_range(1), 2..5);
+        assert_eq!(s.result_range(2), 5..6);
+    }
+
+    #[test]
+    fn update_with_shrinking_edit_shifts_others_backward() {
+        let mut s = two_conflicts_session();
+        s.decide(0, Side::Ours);
+        s.decide(2, Side::Ours);
+
+        // Replace 1 line (result line 0) with 0 lines (a pure deletion).
+        let touched = s.update(0, 1, 0);
+
+        assert_eq!(touched, vec![0]);
+        assert_eq!(s.result_range(0), 0..0);
+        assert_eq!(s.result_range(1), 0..3);
+        assert_eq!(s.result_range(2), 3..4);
+    }
+
+    #[test]
+    fn redeciding_a_dirty_region_clears_dirty_and_recomputes_range() {
+        let mut s = Session::open(b"a\n", b"b\n", b"c\n");
+        s.decide(0, Side::Ours);
+        s.update(0, 1, 2);
+        assert!(s.is_dirty(0));
+
+        s.decide(0, Side::Theirs);
+        assert!(!s.is_dirty(0));
+        assert_eq!(s.result_range(0), 0..1);
+        let (lines, prov) = s.result();
+        assert_eq!(lines, vec![b"c\n".to_vec()]);
+        assert_eq!(prov, vec![Provenance::Theirs]);
+    }
+
+    #[test]
+    fn update_outside_any_region_only_shifts() {
+        let mut s = two_conflicts_session();
+        s.decide(0, Side::Ours);
+        s.decide(2, Side::Ours);
+        // Insert a line at the very end (result has 5 lines, 0..5).
+        let touched = s.update(5, 5, 6);
+        assert!(touched.is_empty());
+        // Existing regions are untouched (nothing after position 5 to shift).
+        assert_eq!(s.result_range(0), 0..1);
+        assert_eq!(s.result_range(2), 4..5);
     }
 }
