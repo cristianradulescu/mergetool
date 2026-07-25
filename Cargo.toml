@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mergetool-core",
+    "crates/mergetool-cli",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
