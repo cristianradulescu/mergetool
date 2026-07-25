@@ -207,7 +207,8 @@ being trustworthy.
 - [ ] **M6** mlua binding + read-only three-pane Neovim view. *Exit: navigate a real conflict with no desync.*
 - [ ] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
 - [ ] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
-- [ ] **M9+** Standalone TUI, `git mergetool` driver, treesitter-aware refinement.
+- [x] **M9a** `git mergetool` driver. *Exit: real `git mergetool` run stages a resolved conflict and refuses an unresolved one (checked via exit code, since `$MERGED` never holds conflict-marker text for git to scan).*
+- [ ] **M9b+** Standalone TUI, treesitter-aware refinement.
 
 Do not start M6 until the M5 API has stopped moving. A throwaway Lua spike during
 M2 — hardcoded grid, no algorithm — is worth doing to confirm `virt_lines`

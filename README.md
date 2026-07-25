@@ -38,7 +38,8 @@ writing:
 | Display grid + decision model | ✅ done |
 | Neovim binding + three-pane view | ✅ done |
 | Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
-| `git mergetool` driver, standalone TUI | 🚧 not yet built |
+| `git mergetool` driver | ✅ done |
+| Standalone TUI, treesitter-aware refinement | 🚧 not yet built |
 
 This is a personal-use tool, at least for now: there's no CI, no release
 packaging, and no prebuilt binaries — you build it yourself (see
@@ -46,14 +47,13 @@ packaging, and no prebuilt binaries — you build it yourself (see
 "Development") is the closest thing to CI: run it yourself before
 committing.
 
-**In short: today you can open a real conflicted file from a git repo,
-resolve it — by keymap or by hand-editing — and save it, which stages it
-via `git add` automatically. You can also drive the whole algorithm from
-the command line as JSON.** What's missing is convenience wiring: there's
-no `git mergetool` driver yet (so `git mergetool` itself won't launch this
-tool), no standalone TUI, and no prebuilt binaries — you invoke it
-directly via Lua for now. Everything below documents what exists right
-now.
+**In short: today you can run `git mergetool` in a conflicted repo and
+resolve it in the three-pane view — by keymap or by hand-editing — and it
+stages the result correctly when you're done. You can also call
+`resolve()` directly from Lua, or drive the whole algorithm from the
+command line as JSON.** What's missing is a standalone TUI and no prebuilt
+binaries — everything runs through Neovim, built yourself. Everything
+below documents what exists right now.
 
 ## How it works, in one picture
 
@@ -244,9 +244,10 @@ for local development.
 vim.opt.runtimepath:append("/path/to/conflict-tool")
 ```
 
-There's no `git mergetool` driver or user command yet (that's a later
-milestone), so for now you call into Lua directly. After a `git merge` (or
-`rebase`/`cherry-pick`) leaves a file conflicted:
+There's no `:Mergetool` user command yet, so for now you call into Lua
+directly (or use `git mergetool` — see below, which is generally the more
+convenient path). After a `git merge` (or `rebase`/`cherry-pick`) leaves a
+file conflicted:
 
 ```lua
 local state = require("mergetool.resolve").resolve("path/to/conflicted_file.rs")
@@ -305,6 +306,43 @@ If you `:w` while conflicts remain, the file still saves; git just won't
 consider it resolved until every hunk has been decided one way or
 another (there's no hard block on saving early — that's intentional, it's
 still your file).
+
+### Wiring up `git mergetool`
+
+`resolve()` above needs a conflict already recorded in the git index —
+fine when you call it yourself, but `git mergetool` invokes tools
+differently: it hands your command four **files** (`$BASE`, `$LOCAL`,
+`$REMOTE`, `$MERGED`), not an index path. `driver.lua` is the entry point
+for that — it's the one place in this codebase that reads conflict content
+from files instead of the index directly, because that's genuinely what
+`git mergetool` gives you.
+
+Register it once per repo (or globally with `git config --global`):
+
+```bash
+git config merge.tool mergetool
+git config mergetool.mergetool.cmd 'nvim -u NONE --cmd "set rtp+=/path/to/conflict-tool" -c "lua require(\"mergetool.driver\").run([[$BASE]], [[$LOCAL]], [[$REMOTE]], [[$MERGED]])"'
+git config mergetool.mergetool.trustExitCode true
+git config mergetool.prompt false   # optional, skips the "hit return to start" prompt
+```
+
+Then, any time a merge/rebase/cherry-pick leaves conflicts:
+
+```bash
+git mergetool
+```
+
+This opens the same three-pane view as `resolve()`, with the same keymaps
+and gutter signs. The one difference: **the center pane is `$MERGED`
+itself**, and there's no automatic `git add` — instead, `trustExitCode`
+means git looks at *this process's exit status* to decide whether to
+stage `$MERGED`. Quit having decided (or hand-edited) every conflict and
+it exits `0` and git stages the file; quit with anything still marked `!`
+in the gutter and it exits nonzero (via `:cquit`) so git leaves the file
+unmerged instead of silently trusting a half-resolved file. There's no
+conflict-marker text for git to scan either way — `$MERGED` gets
+overwritten with the auto-resolved result the moment the tool opens — so
+`trustExitCode` isn't optional here, it's the only signal git has.
 
 ### The lower-level, read-only view
 
