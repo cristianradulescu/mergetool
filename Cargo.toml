@@ -4,6 +4,7 @@ members = [
     "crates/mergetool-core",
     "crates/mergetool-cli",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2021"
