@@ -305,8 +305,10 @@ conflict's lines also get a background highlight — the same color at the
 same (already-aligned) rows across all three panes, so it's visually clear
 which lines in `ours`/`theirs` a given conflict spans and, once decided,
 which side the center pane's content came from (`MergetoolOurs`,
-`MergetoolTheirs`, or `MergetoolDirty` for a hand-edited one — override
-these highlight groups in your own config if you want different colors).
+`MergetoolTheirs`, or `MergetoolDirty` for a hand-edited one), and a still-
+undecided conflict's blank gap in the center pane gets its own background
+(`MergetoolUnresolved`) so it doesn't just look empty — override any of
+these highlight groups in your own config if you want different colors.
 Once every conflict has a decision or a hand-edit, save normally:
 
 ```vim

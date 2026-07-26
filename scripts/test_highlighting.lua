@@ -63,6 +63,22 @@ end
 local center_marks = get_hl_extmarks(state.buffers.center, view.conflict_hl_ns)
 check(#center_marks == 0, "expected no center highlight before any decision, got " .. #center_marks)
 
+-- 2b. Each still-unresolved conflict's blank gap is itself highlighted
+-- (HL_UNRESOLVED), via a virt_lines filler on the center pane.
+local filler_ns = vim.api.nvim_create_namespace("mergetool_fillers")
+local filler_marks = get_hl_extmarks(state.buffers.center, filler_ns)
+check(#filler_marks == 2, "expected 2 center filler marks (one per unresolved conflict), got " .. #filler_marks)
+for _, m in ipairs(filler_marks) do
+	local vl = m[4].virt_lines
+	check(vl and #vl > 0, "expected a filler mark to carry virt_lines")
+	if vl and #vl > 0 then
+		check(
+			vl[1][1][2] == view.HL_UNRESOLVED,
+			"expected filler virt_lines highlighted with HL_UNRESOLVED, got " .. tostring(vl[1][1][2])
+		)
+	end
+end
+
 -- 3. Decide the first conflict "ours" -> center gets exactly one HL_OURS mark.
 local conflict_regions = {}
 for idx, region in ipairs(state.regions) do
@@ -79,6 +95,11 @@ if #conflict_regions == 2 then
 	if #center_marks == 1 then
 		check(center_marks[1][4].hl_group == view.HL_OURS, "center mark should use HL_OURS after accepting ours")
 	end
+
+	-- 3b. The first conflict's gap is resolved now, so only the second's
+	-- filler highlight remains.
+	filler_marks = get_hl_extmarks(state.buffers.center, filler_ns)
+	check(#filler_marks == 1, "expected 1 remaining unresolved filler mark, got " .. #filler_marks)
 
 	-- 4. Decide the second "theirs" -> two center marks, one of each group.
 	interactive._apply_decision(state, conflict_regions[2], "theirs")

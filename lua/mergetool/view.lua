@@ -25,9 +25,16 @@ local M = {}
 M.HL_OURS = "MergetoolOurs"
 M.HL_THEIRS = "MergetoolTheirs"
 M.HL_DIRTY = "MergetoolDirty"
+M.HL_UNRESOLVED = "MergetoolUnresolved"
 vim.api.nvim_set_hl(0, M.HL_OURS, { link = "DiffChange", default = true })
 vim.api.nvim_set_hl(0, M.HL_THEIRS, { link = "DiffAdd", default = true })
 vim.api.nvim_set_hl(0, M.HL_DIRTY, { link = "DiffText", default = true })
+vim.api.nvim_set_hl(0, M.HL_UNRESOLVED, { link = "DiffDelete", default = true })
+
+-- Wide enough to paint the full row for any reasonable window width — virt
+-- lines have no `hl_eol`-style "extend to end of line" option, so this is
+-- the usual workaround (padding text the highlight actually covers).
+local UNRESOLVED_FILLER_TEXT = string.rep(" ", 200)
 
 local function read_file(path)
 	local f = assert(io.open(path, "rb"))
@@ -99,12 +106,17 @@ local function compute_fillers(grid, key)
 	return fillers
 end
 
-local function apply_fillers(bufnr, fillers)
+--- `hl_group`, if given, paints every filler row (used for the center pane:
+--- a gap there only ever means an undecided conflict, per the "center pane
+--- never gets synthetic filler content" rule — every c=nil grid row
+--- belongs to one. Left/right fillers are plain alignment padding and
+--- pass no highlight.
+local function apply_fillers(bufnr, fillers, hl_group)
 	vim.api.nvim_buf_clear_namespace(bufnr, ns, 0, -1)
 	for _, f in ipairs(fillers) do
 		local virt_lines = {}
 		for i = 1, f.count do
-			virt_lines[i] = { { "" } }
+			virt_lines[i] = hl_group and { { UNRESOLVED_FILLER_TEXT, hl_group } } or { { "" } }
 		end
 		vim.api.nvim_buf_set_extmark(bufnr, ns, f.line or 0, 0, {
 			virt_lines = virt_lines,
@@ -232,7 +244,7 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 	end
 
 	apply_fillers(left_buf, compute_fillers(grid, "l"))
-	apply_fillers(center_buf, compute_fillers(grid, "c"))
+	apply_fillers(center_buf, compute_fillers(grid, "c"), M.HL_UNRESOLVED)
 	apply_fillers(right_buf, compute_fillers(grid, "r"))
 
 	vim.api.nvim_set_current_win(center_win)
@@ -278,7 +290,7 @@ end
 --- that field's doc comment.
 function M.refresh_center_fillers(state)
 	state.grid = state.session:grid()
-	apply_fillers(state.buffers.center, compute_fillers(state.grid, "c"))
+	apply_fillers(state.buffers.center, compute_fillers(state.grid, "c"), M.HL_UNRESOLVED)
 	state.eff_c = build_effective(state.grid, "c")
 end
 
