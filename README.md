@@ -26,42 +26,24 @@ document is for people who want to *use* the tool.
 
 ## Status
 
-This is under active, milestone-by-milestone development. As of this
-writing:
+**Today you can run `git mergetool` in a conflicted repo and resolve it in
+the three-pane view — by keymap or by hand-editing — and it stages the
+result correctly when you're done.** You can also call `resolve()` directly
+from Lua, or drive the whole algorithm from the command line as JSON.
+Everything below documents what exists right now.
 
-| Piece | State |
-|---|---|
-| Line diff (histogram + Myers fallback) | ✅ done, matches `git diff --histogram` |
-| Three-way classification & region model | ✅ done |
-| Conflict shrinking (zealous trim, indent heuristic) | ✅ done |
-| Intra-line / sub-word highlighting | ✅ done |
-| Display grid + decision model | ✅ done |
-| Neovim binding + three-pane view | ✅ done |
-| Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
-| `git mergetool` driver | ✅ done |
+This is a Neovim-first tool by design — there's no standalone TUI and no
+treesitter-aware refinement (snapping conflict boundaries to syntax nodes
+instead of lines). Both were considered and dropped: real scope and
+dependencies for reframing conflicts that are already detected correctly,
+rather than fixing incorrect detection — not worth it for a personal-use
+tool. See `CLAUDE.md`'s "Open questions" if either is ever reconsidered.
 
-That's the full milestone plan — considered and dropped from it: a
-standalone TUI, and treesitter-aware refinement (snapping conflict
-boundaries to syntax nodes instead of lines). Both would have added real
-scope and dependencies for reframing conflicts that are already detected
-correctly, rather than fixing incorrect detection — not worth it for a
-personal-use, first-version tool. See `CLAUDE.md`'s "Open questions" if
-either is ever reconsidered.
-
-This is a personal-use tool, at least for now: there's no CI, no release
-packaging, and no prebuilt binaries — you build it yourself (see
+It's also a personal-use tool in general, at least for now: there's no CI,
+no release packaging, and no prebuilt binaries — you build it yourself (see
 "Building it" below) and point Neovim at your own build. `make check` (see
 "Development") is the closest thing to CI: run it yourself before
 committing.
-
-**In short: today you can run `git mergetool` in a conflicted repo and
-resolve it in the three-pane view — by keymap or by hand-editing — and it
-stages the result correctly when you're done. You can also call
-`resolve()` directly from Lua, or drive the whole algorithm from the
-command line as JSON.** This is a Neovim-first tool by design — there's no
-standalone TUI and no prebuilt binaries, everything runs through Neovim,
-built yourself. Everything
-below documents what exists right now.
 
 ## How it works, in one picture
 
@@ -399,7 +381,7 @@ make fuzz-coalesce    # short (60s) local fuzz run
 make clean         # cargo clean
 ```
 
-See `CLAUDE.md` for the full architecture, the milestone plan, and the
-non-negotiable design decisions (byte fidelity, no unsafe in core, why
-there's no diff crate as a dependency, etc.) if you're contributing to
-`mergetool-core` itself rather than just using the tool.
+See `CLAUDE.md` for the full architecture and the non-negotiable design
+decisions (byte fidelity, no unsafe in core, why there's no diff crate as a
+dependency, etc.) if you're contributing to `mergetool-core` itself rather
+than just using the tool.
