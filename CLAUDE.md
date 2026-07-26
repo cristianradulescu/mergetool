@@ -194,19 +194,21 @@ Neovim side: busted via plenary, `nvim --headless -c "PlenaryBustedDirectory tes
 
 ## Milestones
 
-Current state: **M0, nothing built yet.** Ask before working ahead of the current
-milestone — the ordering exists because later milestones depend on earlier ones
-being trustworthy.
+Current state: **M0–M9a all done. First version is complete** — every
+milestone in the original plan is finished, including the `git mergetool`
+driver, and there is no M9b (see below). Remaining work from here is
+maintenance/refinement (bug fixes, UX polish) rather than new milestones;
+ask before adding scope beyond that.
 
-- [ ] **M0** Crate skeleton, interner, CLI harness. *Exit: `mergetool tokens file --json` round-trips byte-identically.*
-- [ ] **M1** Histogram diff + Myers fallback + oracle. *Exit: matches `git diff --histogram` hunk-for-hunk across the corpus.*
-- [ ] **M2** diff3 classification, region model, coalescing. *Exit: accept-all-ours reproduces ours byte-exactly under proptest.*
-- [ ] **M3** Zealous trim, indent heuristic, fuzzy NW pairing. *Exit: measured drop in conflict count/size vs M2.*
-- [ ] **M4** Tokenizer + token/subword intra-line diff. *Exit: fuzz-clean; spans land on valid UTF-8 boundaries.*
-- [ ] **M5** Display grid + decision state machine + provenance. *Exit: snapshot-stable JSON grid. **API freeze point.***
-- [ ] **M6** mlua binding + read-only three-pane Neovim view. *Exit: navigate a real conflict with no desync.*
-- [ ] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
-- [ ] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
+- [x] **M0** Crate skeleton, interner, CLI harness. *Exit: `mergetool tokens file --json` round-trips byte-identically.*
+- [x] **M1** Histogram diff + Myers fallback + oracle. *Exit: matches `git diff --histogram` hunk-for-hunk across the corpus.*
+- [x] **M2** diff3 classification, region model, coalescing. *Exit: accept-all-ours reproduces ours byte-exactly under proptest.*
+- [x] **M3** Zealous trim, indent heuristic, fuzzy NW pairing. *Exit: measured drop in conflict count/size vs M2.*
+- [x] **M4** Tokenizer + token/subword intra-line diff. *Exit: fuzz-clean; spans land on valid UTF-8 boundaries.*
+- [x] **M5** Display grid + decision state machine + provenance. *Exit: snapshot-stable JSON grid. **API freeze point.***
+- [x] **M6** mlua binding + read-only three-pane Neovim view. *Exit: navigate a real conflict with no desync.*
+- [x] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
+- [x] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
 - [x] **M9a** `git mergetool` driver. *Exit: real `git mergetool` run stages a resolved conflict and refuses an unresolved one (checked via exit code, since `$MERGED` never holds conflict-marker text for git to scan).*
 - Considered and dropped: a standalone TUI, and treesitter-aware refinement (boundary snapping to syntax nodes). Both were judged not worth the added scope/dependencies for a personal-use, first-version tool — see "Open questions" below. M9a is the last milestone; there is no M9b.
 
