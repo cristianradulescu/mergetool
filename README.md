@@ -39,7 +39,7 @@ writing:
 | Neovim binding + three-pane view | ✅ done |
 | Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
 | `git mergetool` driver | ✅ done |
-| Standalone TUI, treesitter-aware refinement | 🚧 not yet built |
+| Treesitter-aware refinement | 🚧 not yet built |
 
 This is a personal-use tool, at least for now: there's no CI, no release
 packaging, and no prebuilt binaries — you build it yourself (see
@@ -51,8 +51,9 @@ committing.
 resolve it in the three-pane view — by keymap or by hand-editing — and it
 stages the result correctly when you're done. You can also call
 `resolve()` directly from Lua, or drive the whole algorithm from the
-command line as JSON.** What's missing is a standalone TUI and no prebuilt
-binaries — everything runs through Neovim, built yourself. Everything
+command line as JSON.** This is a Neovim-first tool by design — there's no
+standalone TUI and no prebuilt binaries, everything runs through Neovim,
+built yourself. Everything
 below documents what exists right now.
 
 ## How it works, in one picture

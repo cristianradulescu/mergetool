@@ -14,8 +14,9 @@ Two components:
 
 - **`mergetool-core`** — a pure Rust crate. All algorithm, no I/O, no editor
   knowledge. This is the project.
-- **Frontends** — a Neovim plugin (primary), a standalone TUI, and a
-  `git mergetool` driver. All thin, all over the same core.
+- **Frontends** — a Neovim plugin and a `git mergetool` driver launching into
+  it. Both thin, both over the same core. Neovim-first by design; no
+  standalone TUI is planned.
 
 Everything is written from scratch, including the tokenizer and the diff. Do not
 add `imara-diff`, `similar`, `dissimilar`, or any other diff crate as a
@@ -64,7 +65,6 @@ crates/
       session.rs       # session handle, decisions, provenance
   mergetool-cli/       # `mergetool` binary: JSON in/out test harness
   mergetool-lua/       # mlua cdylib. thin. no logic.
-  mergetool-tui/       # ratatui frontend (later)
 lua/mergetool/         # Neovim plugin
 corpus/                # harvested real conflicts (gitignored, see scripts/)
 scripts/harvest.sh     # replays historical merges to build the corpus
@@ -208,7 +208,7 @@ being trustworthy.
 - [ ] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
 - [ ] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
 - [x] **M9a** `git mergetool` driver. *Exit: real `git mergetool` run stages a resolved conflict and refuses an unresolved one (checked via exit code, since `$MERGED` never holds conflict-marker text for git to scan).*
-- [ ] **M9b+** Standalone TUI, treesitter-aware refinement.
+- [ ] **M9b+** Treesitter-aware refinement. (A standalone TUI was considered and dropped — the Neovim integration is enough.)
 
 Do not start M6 until the M5 API has stopped moving. A throwaway Lua spike during
 M2 — hardcoded grid, no algorithm — is worth doing to confirm `virt_lines`
