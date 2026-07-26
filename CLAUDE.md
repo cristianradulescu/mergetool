@@ -208,7 +208,7 @@ being trustworthy.
 - [ ] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
 - [ ] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
 - [x] **M9a** `git mergetool` driver. *Exit: real `git mergetool` run stages a resolved conflict and refuses an unresolved one (checked via exit code, since `$MERGED` never holds conflict-marker text for git to scan).*
-- [ ] **M9b+** Treesitter-aware refinement. (A standalone TUI was considered and dropped — the Neovim integration is enough.)
+- Considered and dropped: a standalone TUI, and treesitter-aware refinement (boundary snapping to syntax nodes). Both were judged not worth the added scope/dependencies for a personal-use, first-version tool — see "Open questions" below. M9a is the last milestone; there is no M9b.
 
 Do not start M6 until the M5 API has stopped moving. A throwaway Lua spike during
 M2 — hardcoded grid, no algorithm — is worth doing to confirm `virt_lines`
@@ -222,3 +222,12 @@ around it.
   Revisit if/when this is ever meant for other users.
 - Narrow-window layout modes (two-pane, unified). Deferred past M7.
 - Crate/plugin name is provisional.
+- Treesitter-aware boundary snapping (aligning conflict edges to syntax nodes
+  instead of lines): doesn't fix incorrect conflict detection, only reframes
+  already-correct conflicts; needs a C toolchain plus a grammar per language.
+  Judged not worth it for a personal-use tool. If revisited, try git's cheaper
+  real `--indent-heuristic` (shift ambiguous hunk boundaries toward
+  blank-line/indent-change boundaries — a diff-algorithm-level tie-break, no
+  parser needed) first; note this is distinct from `refine/indent.rs`'s
+  `indent_insensitive_eq`, which is a line-equality comparator for
+  `zealous_trim`, not a hunk-boundary shift.

@@ -39,7 +39,14 @@ writing:
 | Neovim binding + three-pane view | ✅ done |
 | Resolve conflicts interactively (keymaps, live edits, save + `git add`) | ✅ done |
 | `git mergetool` driver | ✅ done |
-| Treesitter-aware refinement | 🚧 not yet built |
+
+That's the full milestone plan — considered and dropped from it: a
+standalone TUI, and treesitter-aware refinement (snapping conflict
+boundaries to syntax nodes instead of lines). Both would have added real
+scope and dependencies for reframing conflicts that are already detected
+correctly, rather than fixing incorrect detection — not worth it for a
+personal-use, first-version tool. See `CLAUDE.md`'s "Open questions" if
+either is ever reconsidered.
 
 This is a personal-use tool, at least for now: there's no CI, no release
 packaging, and no prebuilt binaries — you build it yourself (see
