@@ -223,11 +223,46 @@ this tool narrows it down.
 
 ## Using the Neovim plugin
 
-Add this repo's `lua/` directory to your `runtimepath`, or symlink
-`lua/mergetool` into your plugin manager's install path. The plugin finds
-its own native module automatically (it looks in this repo's
-`target/release` and `target/debug`), so nothing else needs configuring
-for local development.
+With [lazy.nvim](https://github.com/folke/lazy.nvim), point it at this repo
+and let the `build` hook compile the native module for you:
+
+```lua
+{
+  "cristianradulescu/mergetool",
+  build = "cargo build --workspace --release",
+  keys = {
+    {
+      "<leader>gm",
+      function()
+        require("mergetool.resolve").resolve(vim.fn.expand("%:p"), vim.fn.expand("%:p:h"))
+      end,
+      desc = "Resolve merge conflict (mergetool)",
+    },
+  },
+}
+```
+
+`build` runs `cargo build` inside lazy.nvim's own clone of the repo, so you
+need a Rust toolchain installed but nothing else — the plugin's Lua loader
+then finds `target/release` (or `target/debug`) inside that same install
+directory automatically. Re-run it after pulling an update
+(`:Lazy build mergetool`, or `:Lazy sync` picks it up too).
+
+For local development against a checkout of this repo instead of the
+published one, use `dir` in place of the `"user/repo"` string above (and
+build it yourself with `make build`/`make release`, since lazy.nvim's
+`build` hook only runs for plugins it manages the install of):
+
+```lua
+{
+  dir = "/path/to/conflict-tool",
+  name = "mergetool",
+  keys = { --[[ same as above ]] },
+}
+```
+
+Or, without any plugin manager at all, just add the repo's `lua/` directory
+to your `runtimepath`:
 
 ```lua
 -- minimal manual setup, e.g. in an init.lua for trying it out
