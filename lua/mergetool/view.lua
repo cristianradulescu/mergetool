@@ -98,11 +98,27 @@ local function apply_fillers(bufnr, fillers)
 	end
 end
 
-local function new_scratch_buf()
+--- Renames `buf` to `name`, first wiping out any stale buffer already
+--- holding that name (bufhidden=wipe means that's only ever a leftover
+--- from an earlier resolve of the same file that didn't get cleaned up —
+--- nothing else uses these fake URI-style names) so nvim_buf_set_name
+--- doesn't fail with "buffer already exists".
+local function set_buf_name(buf, name)
+	local existing = vim.fn.bufnr(name)
+	if existing ~= -1 and existing ~= buf then
+		pcall(vim.api.nvim_buf_delete, existing, { force = true })
+	end
+	pcall(vim.api.nvim_buf_set_name, buf, name)
+end
+
+local function new_scratch_buf(name)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.bo[buf].buftype = "nofile"
 	vim.bo[buf].swapfile = false
 	vim.bo[buf].bufhidden = "wipe"
+	if name then
+		set_buf_name(buf, name)
+	end
 	return buf
 end
 
@@ -120,6 +136,7 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 	local grid = session:grid()
 	local regions = session:regions()
 	local filetype = vim.filetype.match({ filename = filetype_hint })
+	local basename = vim.fn.fnamemodify(filetype_hint or "conflict", ":t")
 
 	vim.cmd("tabnew")
 	local center_win = vim.api.nvim_get_current_win()
@@ -129,20 +146,20 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 		vim.fn.bufload(center_buf)
 		vim.bo[center_buf].swapfile = false
 	else
-		center_buf = new_scratch_buf()
+		center_buf = new_scratch_buf("result://" .. basename)
 	end
 	vim.api.nvim_win_set_buf(center_win, center_buf)
 
 	vim.api.nvim_set_current_win(center_win)
 	vim.cmd("leftabove vsplit")
 	local left_win = vim.api.nvim_get_current_win()
-	local left_buf = new_scratch_buf()
+	local left_buf = new_scratch_buf("ours://" .. basename)
 	vim.api.nvim_win_set_buf(left_win, left_buf)
 
 	vim.api.nvim_set_current_win(center_win)
 	vim.cmd("rightbelow vsplit")
 	local right_win = vim.api.nvim_get_current_win()
-	local right_buf = new_scratch_buf()
+	local right_buf = new_scratch_buf("theirs://" .. basename)
 	vim.api.nvim_win_set_buf(right_win, right_buf)
 
 	if filetype then
