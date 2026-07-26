@@ -182,6 +182,11 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 
 	vim.cmd("tabnew")
 	local center_win = vim.api.nvim_get_current_win()
+	-- `:tabnew` creates its own throwaway empty buffer for the new window;
+	-- once we swap in the real one below, that throwaway buffer is still a
+	-- real, listed, unnamed buffer nobody's displaying — left alone, it
+	-- shows up as a stray "[No Name]" entry in any bufferline/tabline.
+	local tabnew_scratch_buf = vim.api.nvim_win_get_buf(center_win)
 	local center_buf
 	if center_path then
 		center_buf = vim.fn.bufadd(center_path)
@@ -191,6 +196,9 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 		center_buf = new_scratch_buf("result://" .. basename)
 	end
 	vim.api.nvim_win_set_buf(center_win, center_buf)
+	if tabnew_scratch_buf ~= center_buf then
+		pcall(vim.api.nvim_buf_delete, tabnew_scratch_buf, { force = true })
+	end
 
 	vim.api.nvim_set_current_win(center_win)
 	vim.cmd("leftabove vsplit")
