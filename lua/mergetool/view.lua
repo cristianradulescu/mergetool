@@ -107,13 +107,19 @@ local function new_scratch_buf()
 end
 
 --- Shared setup for both `M.open` (scratch center) and `M.open_resolve`
---- (real center buffer at `center_path`).
-local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path)
+--- (real center buffer at `center_path`). `filetype_hint` is a filename
+--- (not necessarily any actual buffer's own name) used purely to detect
+--- what filetype the left/right scratch buffers should have — they're
+--- anonymous (`buftype=nofile`, no name), so nvim's own filetype detection
+--- never fires for them and they'd otherwise get no syntax/treesitter
+--- highlighting at all, unlike the center buffer (a real named file).
+local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, filetype_hint)
 	local core = mergetool.core()
 	local session = core.open({ base = base_bytes, ours = ours_bytes, theirs = theirs_bytes })
 
 	local grid = session:grid()
 	local regions = session:regions()
+	local filetype = vim.filetype.match({ filename = filetype_hint })
 
 	vim.cmd("tabnew")
 	local center_win = vim.api.nvim_get_current_win()
@@ -138,6 +144,15 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path)
 	local right_win = vim.api.nvim_get_current_win()
 	local right_buf = new_scratch_buf()
 	vim.api.nvim_win_set_buf(right_win, right_buf)
+
+	if filetype then
+		-- The center buffer is real and named, so nvim already detects its
+		-- filetype on its own; set it explicitly anyway so all three panes
+		-- agree even if that detection ever disagreed with filetype_hint.
+		vim.bo[left_buf].filetype = filetype
+		vim.bo[center_buf].filetype = filetype
+		vim.bo[right_buf].filetype = filetype
+	end
 
 	set_buf_lines(left_buf, session:ours_lines())
 	set_buf_lines(right_buf, session:theirs_lines())
@@ -180,14 +195,14 @@ end
 
 --- Read-only three-pane preview from three file paths (M6).
 function M.open(base_path, ours_path, theirs_path)
-	return open_common(read_file(base_path), read_file(ours_path), read_file(theirs_path), nil)
+	return open_common(read_file(base_path), read_file(ours_path), read_file(theirs_path), nil, ours_path)
 end
 
 --- Three-pane resolve view (M7): a real, editable center buffer backed by
 --- `center_path`, with `base_bytes`/`ours_bytes`/`theirs_bytes` already
 --- read from wherever the caller got them (e.g. the git index).
 function M.open_resolve(base_bytes, ours_bytes, theirs_bytes, center_path)
-	return open_common(base_bytes, ours_bytes, theirs_bytes, center_path)
+	return open_common(base_bytes, ours_bytes, theirs_bytes, center_path, center_path)
 end
 
 --- Recomputes and reapplies just the center pane's virt_lines fillers from
