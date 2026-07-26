@@ -300,8 +300,14 @@ Default keymaps, active in all three windows unless you remap them:
 You can also just edit the center buffer directly instead of using `co`/
 `ct` — type over a conflict, delete it, write something new. Either way
 counts as resolving it. A gutter sign marks each region: `!` for a
-conflict still awaiting a decision, `M` for one you've hand-edited. Once
-every conflict has a decision or a hand-edit, save normally:
+conflict still awaiting a decision, `M` for one you've hand-edited. Every
+conflict's lines also get a background highlight — the same color at the
+same (already-aligned) rows across all three panes, so it's visually clear
+which lines in `ours`/`theirs` a given conflict spans and, once decided,
+which side the center pane's content came from (`MergetoolOurs`,
+`MergetoolTheirs`, or `MergetoolDirty` for a hand-edited one — override
+these highlight groups in your own config if you want different colors).
+Once every conflict has a decision or a hand-edit, save normally:
 
 ```vim
 :w

@@ -23,37 +23,70 @@ local function side_lines(state, region, side)
 	return out
 end
 
---- Places (or clears) one gutter sign for region `idx`: "!" for an
---- unresolved conflict, "M" for a region the user has hand-edited since it
---- was last decided, nothing otherwise. `state.unresolved_set` must be
+--- Places (or clears) one gutter sign plus one background highlight for
+--- region `idx`: "!"/error for an unresolved conflict, "M"/warning for one
+--- the user has hand-edited since it was last decided; the background
+--- otherwise matches whichever side (view.HL_OURS/HL_THEIRS) the center
+--- pane currently shows for this conflict, or view.HL_DIRTY once hand-
+--- edited — the same color view.lua already paints the ours/theirs panes
+--- with for this region, so the block reads as one color across all three
+--- panes regardless of decision state. `state.unresolved_set` must be
 --- refreshed by the caller first.
 local function set_sign(state, idx)
 	local center = state.buffers.center
+
 	if state.sign_marks[idx] then
 		pcall(vim.api.nvim_buf_del_extmark, center, sign_ns, state.sign_marks[idx])
 		state.sign_marks[idx] = nil
 	end
+	if state.hl_marks[idx] then
+		pcall(vim.api.nvim_buf_del_extmark, center, view.conflict_hl_ns, state.hl_marks[idx])
+		state.hl_marks[idx] = nil
+	end
 
 	local region = state.regions[idx]
-	local text, hl
-	if state.unresolved_set[idx] then
-		text, hl = "!", "ErrorMsg"
-	elseif region.kind == "conflict" and state.session:is_dirty(idx) then
-		text, hl = "M", "WarningMsg"
-	end
-	if not text then
+	if region.kind ~= "conflict" then
 		return
 	end
 
+	local text, sign_hl
+	local dirty = state.session:is_dirty(idx)
+	if state.unresolved_set[idx] then
+		text, sign_hl = "!", "ErrorMsg"
+	elseif dirty then
+		text, sign_hl = "M", "WarningMsg"
+	end
+
 	local range = state.session:result_range(idx)
-	local line_count = vim.api.nvim_buf_line_count(center)
-	local line = math.min(range.start, math.max(line_count - 1, 0))
-	local ok, id = pcall(vim.api.nvim_buf_set_extmark, center, sign_ns, line, 0, {
-		sign_text = text,
-		sign_hl_group = hl,
-	})
-	if ok then
-		state.sign_marks[idx] = id
+
+	if text then
+		local line_count = vim.api.nvim_buf_line_count(center)
+		local line = math.min(range.start, math.max(line_count - 1, 0))
+		local ok, id = pcall(vim.api.nvim_buf_set_extmark, center, sign_ns, line, 0, {
+			sign_text = text,
+			sign_hl_group = sign_hl,
+		})
+		if ok then
+			state.sign_marks[idx] = id
+		end
+	end
+
+	local center_hl
+	if dirty then
+		center_hl = view.HL_DIRTY
+	else
+		local decision = state.session:decision(idx)
+		if decision == "ours" then
+			center_hl = view.HL_OURS
+		elseif decision == "theirs" then
+			center_hl = view.HL_THEIRS
+		end
+	end
+	if center_hl then
+		local ok, id = pcall(view.highlight_range, center, view.conflict_hl_ns, range.start, range["end"], center_hl)
+		if ok and id then
+			state.hl_marks[idx] = id
+		end
 	end
 end
 
@@ -136,6 +169,7 @@ end
 function M.setup(state, opts)
 	opts = opts or {}
 	state.sign_marks = {}
+	state.hl_marks = {}
 	refresh_signs(state)
 
 	vim.api.nvim_buf_attach(state.buffers.center, false, {

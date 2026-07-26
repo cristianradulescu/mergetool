@@ -11,8 +11,23 @@
 local mergetool = require("mergetool")
 
 local ns = vim.api.nvim_create_namespace("mergetool_fillers")
+local conflict_hl_ns = vim.api.nvim_create_namespace("mergetool_conflict_hl")
 
 local M = {}
+
+-- Background highlight groups for conflict blocks, shared across all three
+-- panes: since matching rows are already vertically aligned (that's the
+-- whole point of the grid), painting a conflict's lines the same color in
+-- ours/result/theirs *is* the "these belong together" signal — no literal
+-- connector lines needed, unlike JetBrains' merge view. `default = true`
+-- means a colorscheme (or the user's own config) can override these
+-- without a plugin reload clobbering that override.
+M.HL_OURS = "MergetoolOurs"
+M.HL_THEIRS = "MergetoolTheirs"
+M.HL_DIRTY = "MergetoolDirty"
+vim.api.nvim_set_hl(0, M.HL_OURS, { link = "DiffChange", default = true })
+vim.api.nvim_set_hl(0, M.HL_THEIRS, { link = "DiffAdd", default = true })
+vim.api.nvim_set_hl(0, M.HL_DIRTY, { link = "DiffText", default = true })
 
 local function read_file(path)
 	local f = assert(io.open(path, "rb"))
@@ -98,6 +113,33 @@ local function apply_fillers(bufnr, fillers)
 	end
 end
 
+--- Paints `buf`'s lines `[start_line, end_line)` with `hl_group`'s
+--- background, returning the extmark id (or `nil` for an empty range —
+--- e.g. an undecided conflict's center range, which has no lines yet —
+--- since there's nothing to track for later removal).
+local function highlight_range(buf, ns2, start_line, end_line, hl_group)
+	if start_line >= end_line then
+		return nil
+	end
+	return vim.api.nvim_buf_set_extmark(buf, ns2, start_line, 0, {
+		end_row = end_line,
+		hl_group = hl_group,
+		hl_eol = true,
+	})
+end
+
+--- Highlights every conflict region's `ours`/`theirs` line ranges. Static —
+--- unlike the center pane's range, these never change after `open`, so this
+--- runs once and is never refreshed.
+local function highlight_conflicts(left_buf, right_buf, regions)
+	for _, region in ipairs(regions) do
+		if region.kind == "conflict" then
+			highlight_range(left_buf, conflict_hl_ns, region.ours.start, region.ours["end"], M.HL_OURS)
+			highlight_range(right_buf, conflict_hl_ns, region.theirs.start, region.theirs["end"], M.HL_THEIRS)
+		end
+	end
+end
+
 --- Renames `buf` to `name`, first wiping out any stale buffer already
 --- holding that name (bufhidden=wipe means that's only ever a leftover
 --- from an earlier resolve of the same file that didn't get cleaned up —
@@ -173,6 +215,7 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 
 	set_buf_lines(left_buf, session:ours_lines())
 	set_buf_lines(right_buf, session:theirs_lines())
+	highlight_conflicts(left_buf, right_buf, regions)
 
 	vim.bo[center_buf].modifiable = true
 	set_buf_lines(center_buf, session:result().lines)
@@ -230,6 +273,12 @@ function M.refresh_center_fillers(state)
 	apply_fillers(state.buffers.center, compute_fillers(state.grid, "c"))
 	state.eff_c = build_effective(state.grid, "c")
 end
+
+-- Exposed so interactive.lua can paint the center pane's range with the
+-- same namespace/helper — its range is dynamic (depends on decisions),
+-- unlike ours/theirs, so it can't just be set once here at open time.
+M.conflict_hl_ns = conflict_hl_ns
+M.highlight_range = highlight_range
 
 M._strip_eol = strip_eol
 M._compute_fillers = compute_fillers

@@ -53,6 +53,13 @@ fn provenance_str(p: Provenance) -> &'static str {
     }
 }
 
+fn side_str(side: Side) -> &'static str {
+    match side {
+        Side::Ours => "ours",
+        Side::Theirs => "theirs",
+    }
+}
+
 fn parse_side(s: &str) -> LuaResult<Side> {
     match s {
         "ours" => Ok(Side::Ours),
@@ -229,6 +236,15 @@ impl LuaUserData for LuaSession {
                     .checked_sub(1)
                     .ok_or_else(|| LuaError::RuntimeError("region index is 1-based".into()))?;
                 range_table(lua, &this.0.result_range(idx))
+            })
+        });
+
+        methods.add_method("decision", |_, this, region_idx: usize| {
+            guarded(|| {
+                let idx = region_idx
+                    .checked_sub(1)
+                    .ok_or_else(|| LuaError::RuntimeError("region index is 1-based".into()))?;
+                Ok(this.0.decision(idx).map(side_str))
             })
         });
 

@@ -220,6 +220,14 @@ impl Session {
         self.result_ranges[region_idx].clone()
     }
 
+    /// The side `region_idx` was last decided to, if any. Always `None` for
+    /// non-`Conflict` regions (they're never decided) and for an undecided
+    /// `Conflict` — including one that's `dirty` from a manual edit without
+    /// ever calling `decide`, since that never set a side.
+    pub fn decision(&self, region_idx: usize) -> Option<Side> {
+        self.decisions[region_idx]
+    }
+
     /// Indices of `Conflict` regions with no decision yet *and* no manual
     /// edit — a region the user hand-edited without ever calling `decide`
     /// still counts as resolved: they clearly handled it, just not through
@@ -468,5 +476,28 @@ mod tests {
         // Existing regions are untouched (nothing after position 5 to shift).
         assert_eq!(s.result_range(0), 0..1);
         assert_eq!(s.result_range(2), 4..5);
+    }
+
+    #[test]
+    fn decision_reflects_current_state() {
+        let mut s = two_conflicts_session();
+        assert_eq!(s.decision(0), None);
+
+        s.decide(0, Side::Ours);
+        assert_eq!(s.decision(0), Some(Side::Ours));
+
+        s.decide(0, Side::Theirs);
+        assert_eq!(s.decision(0), Some(Side::Theirs));
+
+        // Same region: same1/b/same2 is Same, never decidable.
+        assert_eq!(s.decision(1), None);
+    }
+
+    #[test]
+    fn decision_stays_none_for_a_dirty_but_never_decided_region() {
+        let mut s = two_conflicts_session();
+        s.update(0, 0, 1);
+        assert!(s.is_dirty(0));
+        assert_eq!(s.decision(0), None);
     }
 }
