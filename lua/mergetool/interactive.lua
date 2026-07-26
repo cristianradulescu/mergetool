@@ -61,7 +61,20 @@ local function set_sign(state, idx)
 
 	if text then
 		local line_count = vim.api.nvim_buf_line_count(center)
-		local line = math.min(range.start, math.max(line_count - 1, 0))
+		-- An undecided conflict contributes zero real lines (ownership-split
+		-- rule: no synthetic filler content in the center buffer), so
+		-- range.start is *not* "this conflict's line" — it's numerically
+		-- identical to wherever the next real region happens to start.
+		-- Anchoring there makes the sign look like it belongs to unrelated
+		-- following content. Anchor to the preceding real line instead,
+		-- which is also where `]c` navigation lands for this conflict.
+		local line
+		if range.start == range["end"] then
+			line = math.max(range.start - 1, 0)
+		else
+			line = range.start
+		end
+		line = math.min(line, math.max(line_count - 1, 0))
 		local ok, id = pcall(vim.api.nvim_buf_set_extmark, center, sign_ns, line, 0, {
 			sign_text = text,
 			sign_hl_group = sign_hl,
@@ -113,9 +126,25 @@ local function refresh_signs(state, indices)
 end
 
 local function region_at_result_line(state, line0)
+	-- An undecided conflict contributes zero real lines (ownership-split
+	-- rule), so its range is a single point equal to wherever the next
+	-- real region starts — and its sign is anchored one line earlier, on
+	-- the last real line *before* the gap (see set_sign). Check conflicts
+	-- first so cursor on either the preceding or the following real line
+	-- reaches it; otherwise the general scan below would always resolve
+	-- to whichever real region already owns that line.
+	for idx = 1, #state.regions do
+		local region = state.regions[idx]
+		if region.kind == "conflict" then
+			local r = state.session:result_range(idx)
+			if r.start == r["end"] and (line0 == r.start or line0 == r.start - 1) then
+				return idx
+			end
+		end
+	end
 	for idx = 1, #state.regions do
 		local r = state.session:result_range(idx)
-		if (line0 >= r.start and line0 < r["end"]) or (r.start == r["end"] and line0 == r.start) then
+		if line0 >= r.start and line0 < r["end"] then
 			return idx
 		end
 	end
