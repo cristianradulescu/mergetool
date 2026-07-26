@@ -65,7 +65,15 @@ crates/
       session.rs       # session handle, decisions, provenance
   mergetool-cli/       # `mergetool` binary: JSON in/out test harness
   mergetool-lua/       # mlua cdylib. thin. no logic.
-lua/mergetool/         # Neovim plugin
+lua/mergetool/         # Neovim plugin. No algorithm lives here (see Conventions).
+  init.lua             # finds/loads the native module (local build only, no download)
+  git.lua              # git index I/O: reads stages, `git add` after resolve
+  view.lua             # three-pane layout, buffers, virt_lines fillers, highlighting
+  navigate.lua         # ]c/[c: move all three windows to the same aligned grid row
+  interactive.lua      # decide/sign/highlight/on_lines wiring shared by resolve+driver
+  keymaps.lua          # default buffer-local keymaps
+  resolve.lua          # entry point: resolve a conflict already in the git index
+  driver.lua           # `git mergetool` entry point: reads $BASE/$LOCAL/$REMOTE/$MERGED
 corpus/                # harvested real conflicts (gitignored, see scripts/)
 scripts/harvest.sh     # replays historical merges to build the corpus
 fuzz/                  # cargo-fuzz targets
@@ -166,6 +174,8 @@ Commands:
 
 ```bash
 cargo test --workspace
+cargo test -p mergetool-core --lib three_way::  # filter to one unit-test module/name
+cargo test -p mergetool-core --test proptest_trim  # one integration test file
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo bench -p mergetool-core
@@ -174,7 +184,14 @@ scripts/harvest.sh            # build/refresh corpus (slow, network)
 cargo test --features corpus  # corpus replay, requires corpus/
 ```
 
-Neovim side: busted via plenary, `nvim --headless -c "PlenaryBustedDirectory tests/"`.
+Neovim side has no test framework (no plenary/busted) — each `scripts/test_*.lua`
+is a standalone script that drives the plugin headlessly and calls `os.exit(0)`/
+`os.exit(1)`. Run the whole set with `make lua-test` (rebuilds first), or a single
+one directly once a build exists:
+
+```bash
+nvim --headless -u NONE -l scripts/test_e2e_resolve.lua
+```
 
 ## Conventions
 
@@ -192,37 +209,22 @@ Neovim side: busted via plenary, `nvim --headless -c "PlenaryBustedDirectory tes
   heuristic and the reasoning is not recoverable from the source.
 - Commit messages: imperative mood, scoped (`diff: fix hunk boundary off-by-one`).
 
-## Milestones
+## Status
 
-Current state: **M0–M9a all done. First version is complete** — every
-milestone in the original plan is finished, including the `git mergetool`
-driver, and there is no M9b (see below). Remaining work from here is
-maintenance/refinement (bug fixes, UX polish) rather than new milestones;
+The full original milestone plan (crate skeleton through the `git mergetool`
+driver) is complete — see README.md for what's implemented. Remaining work
+here is maintenance and refinement (bug fixes, UX polish), not new milestones;
 ask before adding scope beyond that.
-
-- [x] **M0** Crate skeleton, interner, CLI harness. *Exit: `mergetool tokens file --json` round-trips byte-identically.*
-- [x] **M1** Histogram diff + Myers fallback + oracle. *Exit: matches `git diff --histogram` hunk-for-hunk across the corpus.*
-- [x] **M2** diff3 classification, region model, coalescing. *Exit: accept-all-ours reproduces ours byte-exactly under proptest.*
-- [x] **M3** Zealous trim, indent heuristic, fuzzy NW pairing. *Exit: measured drop in conflict count/size vs M2.*
-- [x] **M4** Tokenizer + token/subword intra-line diff. *Exit: fuzz-clean; spans land on valid UTF-8 boundaries.*
-- [x] **M5** Display grid + decision state machine + provenance. *Exit: snapshot-stable JSON grid. **API freeze point.***
-- [x] **M6** mlua binding + read-only three-pane Neovim view. *Exit: navigate a real conflict with no desync.*
-- [x] **M7** Interaction: keymaps, decisions, `on_lines` deltas, write + `git add`. *Exit: resolve a real multi-conflict merge end to end.*
-- [x] **M8** Personal-use dev workflow: a local `Makefile` (build/test/lint/lua-test/fuzz/check) as the pre-commit gate. No CI, no release packaging, no prebuilt binaries, no first-load download — this is a personal-use tool, at least for the first version.
-- [x] **M9a** `git mergetool` driver. *Exit: real `git mergetool` run stages a resolved conflict and refuses an unresolved one (checked via exit code, since `$MERGED` never holds conflict-marker text for git to scan).*
-- Considered and dropped: a standalone TUI, and treesitter-aware refinement (boundary snapping to syntax nodes). Both were judged not worth the added scope/dependencies for a personal-use, first-version tool — see "Open questions" below. M9a is the last milestone; there is no M9b.
-
-Do not start M6 until the M5 API has stopped moving. A throwaway Lua spike during
-M2 — hardcoded grid, no algorithm — is worth doing to confirm `virt_lines`
-alignment on the center pane behaves as assumed before the grid is designed
-around it.
 
 ## Open questions
 
+- A standalone TUI was considered and dropped: Neovim integration was judged
+  sufficient for a personal-use, first-version tool. Revisit only if this is
+  ever meant to work outside Neovim.
 - Distribution beyond "build it yourself" (prebuilt binaries, a pure-Lua fallback
   a la `blink.cmp`, CI) is out of scope for now — personal-use tool, first version.
   Revisit if/when this is ever meant for other users.
-- Narrow-window layout modes (two-pane, unified). Deferred past M7.
+- Narrow-window layout modes (two-pane, unified) haven't been built.
 - Crate/plugin name is provisional.
 - Treesitter-aware boundary snapping (aligning conflict edges to syntax nodes
   instead of lines): doesn't fix incorrect conflict detection, only reframes
