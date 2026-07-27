@@ -172,12 +172,33 @@ local function apply_decision(state, region_idx, side)
 	-- nvim_buf_set_lines delete-range would eat an extra real line
 	-- whenever the region grows (old_range.end < new_end).
 	local old_range = state.session:result_range(region_idx)
+
+	-- Neovim can never show a truly empty buffer (it always has at least
+	-- one line, even a blank one), but Rust's model can: if nothing has
+	-- ever been decided or edited and the whole document started with no
+	-- resolvable content at all (e.g. an add/add conflict spanning the
+	-- entire file), that first physical line is a placeholder blank line
+	-- nvim supplied on its own — Rust never counted it, so its range for
+	-- this region still starts at `[0, 0)`. Left alone, replacing that
+	-- empty range would insert new content *before* the placeholder and
+	-- leave it behind as an orphan blank line. Absorb it into this edit
+	-- instead; once real content exists, the buffer and Rust's line
+	-- counts agree again and this never triggers again.
+	local center = state.buffers.center
+	if
+		old_range.start == 0
+		and old_range["end"] == 0
+		and vim.api.nvim_buf_line_count(center) == 1
+		and vim.api.nvim_buf_get_lines(center, 0, 1, false)[1] == ""
+	then
+		old_range = { start = 0, ["end"] = 1 }
+	end
+
 	state.session:decide(region_idx, side)
 	local new_lines = side_lines(state, region, side)
 
 	state.suppress_on_lines = true
-	local ok, err =
-		pcall(vim.api.nvim_buf_set_lines, state.buffers.center, old_range.start, old_range["end"], false, new_lines)
+	local ok, err = pcall(vim.api.nvim_buf_set_lines, center, old_range.start, old_range["end"], false, new_lines)
 	state.suppress_on_lines = false
 	if not ok then
 		error(err)

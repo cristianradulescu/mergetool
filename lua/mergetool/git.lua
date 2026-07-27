@@ -23,9 +23,13 @@ local function run(args, cwd)
 end
 
 --- Reads `path`'s base/ours/theirs content from the git index's merge
---- stages (1/2/3), via `git ls-files -u` + `git cat-file blob`. Errors if
---- the path doesn't have all three stages (i.e. isn't actually conflicted,
---- or is conflicted in a way with no common ancestor).
+--- stages (1/2/3), via `git ls-files -u` + `git cat-file blob`. Stage 1
+--- (base) is genuinely absent for an add/add conflict — both sides created
+--- the path independently, so there's no common ancestor to diff against —
+--- git itself treats that case as an empty ancestor (e.g. `merge-recursive`
+--- synthesizes an empty blob), so we do too. Stages 2 and 3 (ours/theirs)
+--- are never optional: without both of those there's nothing to resolve,
+--- so that's still an error (not actually conflicted, or already resolved).
 function M.read_conflict_stages(path, cwd)
 	local ok, out = run({ "ls-files", "-u", "--", path }, cwd)
 	if not ok then
@@ -41,10 +45,8 @@ function M.read_conflict_stages(path, cwd)
 		end
 	end
 
-	if not (blobs[1] and blobs[2] and blobs[3]) then
-		error(
-			"mergetool: " .. path .. " doesn't have base/ours/theirs stages in the index (is it actually conflicted?)"
-		)
+	if not (blobs[2] and blobs[3]) then
+		error("mergetool: " .. path .. " doesn't have ours/theirs stages in the index (is it actually conflicted?)")
 	end
 
 	local function cat(sha)
@@ -55,7 +57,7 @@ function M.read_conflict_stages(path, cwd)
 		return content
 	end
 
-	return { base = cat(blobs[1]), ours = cat(blobs[2]), theirs = cat(blobs[3]) }
+	return { base = blobs[1] and cat(blobs[1]) or "", ours = cat(blobs[2]), theirs = cat(blobs[3]) }
 end
 
 --- Stages `path` (`git add`) once the user has saved their resolution.
