@@ -306,6 +306,15 @@ plugin pads the *other* panes with `virt_lines` (virtual, non-editable)
 instead of a blank real line, so scrolling stays in lock-step without
 polluting anyone's actual buffer content.
 
+Scrolling the center pane keeps `ours`/`theirs` aligned to the same row,
+using the same grid this alignment is built from rather than each pane's
+proportional position — the difference matters on large files, where a
+few unevenly-distributed conflicts would otherwise make a naive
+ratio-based sync (like plain `'scrollbind'`) drift out of alignment. The
+center is the one that leads: it's the real, editable buffer, so scrolling
+it programmatically in response to a side pane could jerk your cursor away
+from whatever you're editing there.
+
 Default keymaps, active in all three windows unless you remap them:
 
 | Keys | Action |

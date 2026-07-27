@@ -32,6 +32,7 @@ lua-test: build
 	nvim --headless -u NONE -l scripts/test_e2e_driver.lua
 	nvim --headless -u NONE -l scripts/test_highlighting.lua
 	nvim --headless -u NONE -l scripts/test_addadd_conflict.lua
+	nvim --headless -u NONE -l scripts/test_scroll_sync.lua
 
 # Short local fuzz smoke tests (60s each), not full campaigns. Requires
 # cargo-fuzz and a nightly toolchain; see CLAUDE.md's Testing section.

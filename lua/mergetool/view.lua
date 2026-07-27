@@ -80,6 +80,70 @@ local function build_effective(grid, key)
 	return eff
 end
 
+--- Smallest index in a monotonic non-decreasing `eff` array (from
+--- build_effective) whose value is >= target — i.e. the first grid row
+--- that shows real line `target` for this pane. Clamped to the last index
+--- when `target` exceeds every entry (scrolled past this pane's last real
+--- line, into trailing filler).
+local function lower_bound(eff, target)
+	local lo, hi = 1, #eff
+	if hi == 0 then
+		return 1
+	end
+	while lo < hi do
+		local mid = math.floor((lo + hi) / 2)
+		if eff[mid] < target then
+			lo = mid + 1
+		else
+			hi = mid
+		end
+	end
+	return lo
+end
+
+--- Scrolls left/right to whatever row the center window's current topline
+--- maps to. Split out from `setup_scroll_sync` so it's callable directly —
+--- `WinScrolled` only fires once a UI has actually redrawn the screen
+--- (see `:help WinScrolled`), which headless test runs never do, so this
+--- is the part of the sync that can actually be exercised without one.
+local function sync_from_center(state)
+	if not vim.api.nvim_win_is_valid(state.windows.center) then
+		return
+	end
+	local topline = vim.fn.getwininfo(state.windows.center)[1].topline - 1
+	local row = lower_bound(state.eff_c, topline)
+
+	for side, win in pairs({ l = state.windows.left, r = state.windows.right }) do
+		if vim.api.nvim_win_is_valid(win) then
+			local eff = side == "l" and state.eff_l or state.eff_r
+			local target = eff[row] or 0
+			vim.api.nvim_win_call(win, function()
+				vim.fn.winrestview({ topline = target + 1 })
+			end)
+		end
+	end
+end
+
+--- Keeps the read-only left/right panes scrolled to the same grid row as
+--- the center window, so browsing a large file stays exactly aligned
+--- instead of drifting the way plain 'scrollbind' would (it syncs by
+--- proportional topline ratio, not by this tool's actual alignment).
+--- Center is the sole leader: it's the real, editable buffer, and
+--- programmatically scrolling it in response to a side pane's own scroll
+--- could jerk the user's cursor away from whatever they're editing — see
+--- CLAUDE.md's "center scrolls authoritatively" rule. Left/right are
+--- read-only, so following silently is safe.
+local function setup_scroll_sync(state)
+	local group = vim.api.nvim_create_augroup("mergetool_scrollsync_" .. state.buffers.center, { clear = true })
+	vim.api.nvim_create_autocmd("WinScrolled", {
+		group = group,
+		pattern = tostring(state.windows.center),
+		callback = function()
+			sync_from_center(state)
+		end,
+	})
+end
+
 --- Collects the runs of nil in `grid[i][key]` into virt_lines placements:
 --- `{ line = <0-based real line to anchor on, or nil for "before the very
 --- first real line">, count = <how many blank virtual lines>, above =
@@ -249,7 +313,7 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 
 	vim.api.nvim_set_current_win(center_win)
 
-	return {
+	local state = {
 		session = session,
 		grid = grid,
 		regions = regions,
@@ -271,6 +335,10 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 		-- stop calling refresh_center_fillers once this is true.
 		any_dirty = false,
 	}
+
+	setup_scroll_sync(state)
+
+	return state
 end
 
 --- Read-only three-pane preview from three file paths (M6).
@@ -304,5 +372,7 @@ M._strip_eol = strip_eol
 M._compute_fillers = compute_fillers
 M._build_effective = build_effective
 M._apply_fillers = apply_fillers
+M._lower_bound = lower_bound
+M._sync_from_center = sync_from_center
 
 return M
