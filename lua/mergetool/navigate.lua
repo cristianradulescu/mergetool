@@ -43,6 +43,26 @@ local function current_effective_row(state, win)
 	return view._lower_bound(eff, line0)
 end
 
+--- Reports progress as "conflict <ordinal>/<total> (<N> unresolved)" —
+--- <ordinal> is `region_idx`'s position among every conflict-kind region in
+--- document order, not just among unresolved ones, so it stays stable as
+--- you resolve others. Orientation on a large file with many conflicts is
+--- otherwise easy to lose track of.
+function M.notify_progress(state, region_idx)
+	local total, position = 0, 0
+	for idx, region in ipairs(state.regions) do
+		if region.kind == "conflict" then
+			total = total + 1
+			if idx == region_idx then
+				position = total
+			end
+		end
+	end
+	local unresolved = #state.session:unresolved_conflicts()
+	local suffix = unresolved == 0 and "all resolved" or (unresolved .. " unresolved")
+	vim.notify(string.format("mergetool: conflict %d/%d (%s)", position, total, suffix), vim.log.levels.INFO)
+end
+
 local function goto_row(state, row_idx)
 	row_idx = math.max(1, math.min(row_idx, #state.grid))
 	local targets = {
@@ -59,7 +79,10 @@ local function goto_row(state, row_idx)
 		end
 	end
 	state.current_row = row_idx
-	view.highlight_intraline(state, state.grid[row_idx].region)
+	local region_idx = state.grid[row_idx].region
+	view.highlight_intraline(state, region_idx)
+	view.highlight_current(state, region_idx)
+	M.notify_progress(state, region_idx)
 end
 
 local function row_is_conflict(state, row)

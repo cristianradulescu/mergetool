@@ -13,6 +13,7 @@ local mergetool = require("mergetool")
 local ns = vim.api.nvim_create_namespace("mergetool_fillers")
 local conflict_hl_ns = vim.api.nvim_create_namespace("mergetool_conflict_hl")
 local intraline_ns = vim.api.nvim_create_namespace("mergetool_intraline")
+local current_ns = vim.api.nvim_create_namespace("mergetool_current")
 
 local M = {}
 
@@ -32,11 +33,17 @@ M.HL_UNRESOLVED = "MergetoolUnresolved"
 -- the standard vim/neovim group for precisely this ("the changed text
 -- within a changed line" in diff mode), so it's the natural default here.
 M.HL_INTRALINE = "MergetoolIntraline"
+-- Spotlights whichever conflict `]c`/`[c` last landed on, distinguishing
+-- it from every other conflict's same static HL_OURS/HL_THEIRS color —
+-- CurSearch is nvim's own group for exactly this shape of thing ("the
+-- current match among several similarly-highlighted ones").
+M.HL_CURRENT = "MergetoolCurrent"
 vim.api.nvim_set_hl(0, M.HL_OURS, { link = "DiffChange", default = true })
 vim.api.nvim_set_hl(0, M.HL_THEIRS, { link = "DiffAdd", default = true })
 vim.api.nvim_set_hl(0, M.HL_DIRTY, { link = "DiffText", default = true })
 vim.api.nvim_set_hl(0, M.HL_UNRESOLVED, { link = "DiffDelete", default = true })
 vim.api.nvim_set_hl(0, M.HL_INTRALINE, { link = "DiffText", default = true })
+vim.api.nvim_set_hl(0, M.HL_CURRENT, { link = "CurSearch", default = true })
 
 -- Wide enough to paint the full row for any reasonable window width — virt
 -- lines have no `hl_eol`-style "extend to end of line" option, so this is
@@ -199,8 +206,11 @@ end
 --- Paints `buf`'s lines `[start_line, end_line)` with `hl_group`'s
 --- background, returning the extmark id (or `nil` for an empty range —
 --- e.g. an undecided conflict's center range, which has no lines yet —
---- since there's nothing to track for later removal).
-local function highlight_range(buf, ns2, start_line, end_line, hl_group)
+--- since there's nothing to track for later removal). `priority`, if
+--- given, lets a caller guarantee this wins over another highlight
+--- already covering the same lines (e.g. the current-conflict spotlight
+--- over the static per-conflict background).
+local function highlight_range(buf, ns2, start_line, end_line, hl_group, priority)
 	if start_line >= end_line then
 		return nil
 	end
@@ -208,6 +218,7 @@ local function highlight_range(buf, ns2, start_line, end_line, hl_group)
 		end_row = end_line,
 		hl_group = hl_group,
 		hl_eol = true,
+		priority = priority,
 	})
 end
 
@@ -221,6 +232,31 @@ local function highlight_conflicts(left_buf, right_buf, regions)
 			highlight_range(right_buf, conflict_hl_ns, region.theirs.start, region.theirs["end"], M.HL_THEIRS)
 		end
 	end
+end
+
+-- Comfortably above the default extmark highlight priority so the
+-- spotlight always wins over the static per-conflict background it sits
+-- on top of, regardless of insertion order.
+local CURRENT_PRIORITY = 5000
+
+--- Spotlights `region_idx`'s ours/theirs lines with a brighter highlight
+--- than the rest, distinguishing whichever conflict `]c`/`[c` currently
+--- has you on from every other conflict's identical static color — useful
+--- orientation in a file with many. Only one conflict is ever spotlighted
+--- at a time; clears the previous one first. A non-conflict (or missing)
+--- `region_idx` just clears and stops there, same as `highlight_intraline`.
+function M.highlight_current(state, region_idx)
+	local left_buf, right_buf = state.buffers.left, state.buffers.right
+	vim.api.nvim_buf_clear_namespace(left_buf, current_ns, 0, -1)
+	vim.api.nvim_buf_clear_namespace(right_buf, current_ns, 0, -1)
+
+	local region = state.regions[region_idx]
+	if not region or region.kind ~= "conflict" then
+		return
+	end
+
+	highlight_range(left_buf, current_ns, region.ours.start, region.ours["end"], M.HL_CURRENT, CURRENT_PRIORITY)
+	highlight_range(right_buf, current_ns, region.theirs.start, region.theirs["end"], M.HL_CURRENT, CURRENT_PRIORITY)
 end
 
 --- Paints the exact differing sub-word spans between `region_idx`'s
@@ -421,6 +457,7 @@ end
 M.conflict_hl_ns = conflict_hl_ns
 M.highlight_range = highlight_range
 M.intraline_ns = intraline_ns
+M.current_ns = current_ns
 
 M._strip_eol = strip_eol
 M._compute_fillers = compute_fillers

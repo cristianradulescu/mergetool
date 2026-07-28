@@ -208,6 +208,7 @@ local function apply_decision(state, region_idx, side)
 		view.refresh_center_fillers(state)
 	end
 	refresh_signs(state, { region_idx })
+	navigate.notify_progress(state, region_idx)
 	return true
 end
 
