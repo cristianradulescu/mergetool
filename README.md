@@ -357,6 +357,10 @@ with many conflicts, on top of `]c`/`[c`. It's a *new* list on the
 quickfix stack, so it doesn't clobber whatever you already had open from
 somewhere else (fugitive, grep, etc.) — `:colder`/`:cnewer` moves between
 them. Deciding a conflict updates that same list's entries in place.
+Selecting an entry (`<CR>` in the quickfix window) gets the same treatment
+as `]c`/`[c` — left/right realign, the spotlight and intra-line
+highlighting move there too — instead of just repositioning the center
+cursor the way a plain quickfix jump would.
 
 Once every conflict has a decision or a hand-edit, save normally:
 

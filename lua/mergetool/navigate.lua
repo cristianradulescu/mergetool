@@ -8,6 +8,15 @@ local view = require("mergetool.view")
 
 local M = {}
 
+-- qf list id -> state, so the quickfix <CR> handler (registered once,
+-- globally, below) can find the right session dynamically at invocation
+-- time instead of closing over one session's state - the special
+-- quickfix buffer is shared and reused across `:copen` calls, so a
+-- handler set up when it's first created must still work correctly for
+-- whichever mergetool session's list happens to be displayed later.
+local qf_states = {}
+local qf_keymap_installed = false
+
 --- Which pane key (`l`/`c`/`r`) `win` is, defaulting to the center pane for
 --- anything else (there shouldn't be anything else, since the keymaps that
 --- call into this module are only bound in the three tracked buffers).
@@ -68,10 +77,57 @@ local function conflict_qf_items(state)
 				col = 1,
 				type = unresolved[idx] and "E" or "I",
 				text = unresolved[idx] and "unresolved conflict" or "resolved conflict",
+				-- Carries the region index through to the <CR> handler
+				-- below, so selecting an entry can jump to *this specific*
+				-- region directly rather than re-deriving it from where
+				-- the cursor landed - which is ambiguous for an undecided
+				-- conflict, whose anchor line is shared with real content
+				-- immediately before (or after) it.
+				user_data = idx,
 			})
 		end
 	end
 	return items
+end
+
+--- Makes selecting a quickfix entry (from *any* mergetool session's list)
+--- behave exactly like `]c`/`[c` instead of just repositioning the center
+--- cursor: let the normal jump happen first (handles window/tab
+--- switching, folds, etc. exactly like Vim's own quickfix ftplugin), then
+--- - if it landed in a tracked center window - jump straight to the
+--- entry's own region via `goto_region` (using the `user_data` each item
+--- carries, not the cursor position `.cc` leaves behind: an undecided
+--- conflict's anchor line is shared with real content immediately before
+--- or after it, so re-deriving the region from the cursor afterward would
+--- be ambiguous in exactly the cases that matter most). Registered once,
+--- globally; `qf_states` (keyed by list id) is what lets one shared
+--- handler serve every session correctly.
+local function ensure_quickfix_keymap()
+	if qf_keymap_installed then
+		return
+	end
+	qf_keymap_installed = true
+	vim.api.nvim_create_autocmd("FileType", {
+		pattern = "qf",
+		callback = function(args)
+			vim.keymap.set("n", "<CR>", function()
+				local qf_line = vim.fn.line(".")
+				local list_id = vim.fn.getqflist({ id = 0 }).id
+				local items = vim.fn.getqflist({ id = list_id, items = 0 }).items
+				local region_idx = items[qf_line] and items[qf_line].user_data
+
+				local ok = pcall(vim.cmd, qf_line .. "cc")
+				if not ok then
+					return
+				end
+
+				local state = qf_states[list_id]
+				if state and region_idx and vim.api.nvim_get_current_win() == state.windows.center then
+					M.goto_region(state, region_idx)
+				end
+			end, { buffer = args.buf, silent = true })
+		end,
+	})
 end
 
 --- Populates a *new* quickfix list (pushed onto the stack, not replacing
@@ -84,6 +140,8 @@ end
 function M.populate_quickfix(state)
 	vim.fn.setqflist({}, " ", { title = "mergetool conflicts", items = conflict_qf_items(state) })
 	state.qf_id = vim.fn.getqflist({ nr = "$", id = 0 }).id
+	qf_states[state.qf_id] = state
+	ensure_quickfix_keymap()
 end
 
 --- Updates the list `populate_quickfix` created - a silent no-op if it's
@@ -137,6 +195,24 @@ local function goto_row(state, row_idx)
 	view.highlight_intraline(state, region_idx)
 	view.highlight_current(state, region_idx)
 	M.notify_progress(state, region_idx)
+end
+
+--- Moves straight to `region_idx`'s own first grid row - unlike
+--- `next_conflict`/`prev_conflict`, which search *relative to* the
+--- cursor, this jumps to an already-known, specific region (e.g. one
+--- carried through a quickfix entry's `user_data`), so there's nothing to
+--- disambiguate: re-deriving a region from cursor position instead would
+--- be ambiguous for an undecided conflict, whose anchor line is shared
+--- with real content immediately before or after it. Returns false if
+--- `region_idx` isn't in the grid at all.
+function M.goto_region(state, region_idx)
+	for i, row in ipairs(state.grid) do
+		if row.region == region_idx then
+			goto_row(state, i)
+			return true
+		end
+	end
+	return false
 end
 
 local function row_is_conflict(state, row)
