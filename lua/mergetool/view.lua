@@ -34,16 +34,19 @@ M.HL_UNRESOLVED = "MergetoolUnresolved"
 -- within a changed line" in diff mode), so it's the natural default here.
 M.HL_INTRALINE = "MergetoolIntraline"
 -- Spotlights whichever conflict `]c`/`[c` last landed on, distinguishing
--- it from every other conflict's same static HL_OURS/HL_THEIRS color —
--- CurSearch is nvim's own group for exactly this shape of thing ("the
--- current match among several similarly-highlighted ones").
+-- it from every other conflict's same static HL_OURS/HL_THEIRS color.
+-- Deliberately *not* linked to a group like CurSearch: those set an
+-- opaque fg+bg, which as the highest-priority extmark on the line would
+-- blot out both syntax highlighting and the intraline highlight sitting
+-- underneath it. underline+bold set no colors at all, so it only adds
+-- emphasis on top of whatever's already there instead of replacing it.
 M.HL_CURRENT = "MergetoolCurrent"
 vim.api.nvim_set_hl(0, M.HL_OURS, { link = "DiffChange", default = true })
 vim.api.nvim_set_hl(0, M.HL_THEIRS, { link = "DiffAdd", default = true })
 vim.api.nvim_set_hl(0, M.HL_DIRTY, { link = "DiffText", default = true })
 vim.api.nvim_set_hl(0, M.HL_UNRESOLVED, { link = "DiffDelete", default = true })
 vim.api.nvim_set_hl(0, M.HL_INTRALINE, { link = "DiffText", default = true })
-vim.api.nvim_set_hl(0, M.HL_CURRENT, { link = "CurSearch", default = true })
+vim.api.nvim_set_hl(0, M.HL_CURRENT, { underline = true, bold = true, default = true })
 
 -- Wide enough to paint the full row for any reasonable window width — virt
 -- lines have no `hl_eol`-style "extend to end of line" option, so this is

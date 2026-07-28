@@ -343,10 +343,11 @@ you're currently on, never for the whole file up front, so it stays fast
 even with hundreds of conflicts.
 
 That same jump also spotlights the current conflict's `ours`/`theirs`
-lines with a brighter highlight (`MergetoolCurrent`, linked to `CurSearch`)
-than every other conflict's identical background — useful orientation in a
-file with many — and reports where you are, e.g. `mergetool: conflict
-3/7 (4 unresolved)`, in a `vim.notify` message on every jump and every
+lines (`MergetoolCurrent`: underline + bold, no color of its own, so it
+layers on top of the syntax highlighting and intra-line diff already
+there instead of covering them) — useful orientation in a file with many
+— and reports where you are, e.g. `mergetool: conflict 3/7 (4
+unresolved)`, in a `vim.notify` message on every jump and every
 decision.
 
 Once every conflict has a decision or a hand-edit, save normally:
