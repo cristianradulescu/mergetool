@@ -4,7 +4,44 @@
 --- agree on which row they're looking at, even though each side may have a
 --- different number of real lines around it.
 
+local view = require("mergetool.view")
+
 local M = {}
+
+--- Which pane key (`l`/`c`/`r`) `win` is, defaulting to the center pane for
+--- anything else (there shouldn't be anything else, since the keymaps that
+--- call into this module are only bound in the three tracked buffers).
+local function pane_for_win(state, win)
+	if win == state.windows.left then
+		return "l"
+	elseif win == state.windows.right then
+		return "r"
+	end
+	return "c"
+end
+
+--- The grid row the focused window's cursor currently corresponds to.
+--- Reverse-maps the real line back to a row via the same binary search
+--- `view.lua`'s scroll sync uses — except when the cursor is still
+--- exactly where the last jump left it, in which case `state.current_row`
+--- is used directly instead of re-deriving it. That fast path matters: an
+--- undecided conflict contributes zero real lines, so its row and the
+--- real line immediately before (or after) it can report the *identical*
+--- real line number, and the reverse lookup always resolves ties toward
+--- the earliest grid row sharing that value — which is the conflict's own
+--- row when the gap sits at the very start of the file, but the
+--- *preceding* region's row otherwise. Trusting `state.current_row` when
+--- nothing has moved sidesteps that ambiguity entirely.
+local function current_effective_row(state, win)
+	local pane = pane_for_win(state, win)
+	local eff = state["eff_" .. pane]
+	local line0 = vim.api.nvim_win_get_cursor(win)[1] - 1
+
+	if state.current_row > 0 and eff[state.current_row] == line0 then
+		return state.current_row
+	end
+	return view._lower_bound(eff, line0)
+end
 
 local function goto_row(state, row_idx)
 	row_idx = math.max(1, math.min(row_idx, #state.grid))
@@ -28,18 +65,32 @@ local function row_is_conflict(state, row)
 	return state.regions[row.region].kind == "conflict"
 end
 
---- Moves to the first grid row of the next Conflict region after the
---- current one. `state.current_row` starts at `0` (a "haven't navigated
---- yet" sentinel, distinct from row 1) precisely so the first call finds
---- the very first conflict even when it starts at row 1 — otherwise a
---- conflict already under the cursor would be mistaken for "the current
---- one" and skipped. Returns false (leaving the view where it was) if
---- there isn't a next conflict.
+--- Moves to the first grid row of the next Conflict region after wherever
+--- the cursor currently is — not necessarily after `state.current_row`,
+--- which only reflects the *last jump*: manually moving the cursor
+--- (forward or backward) since then must still be accounted for, or a
+--- second press resumes from the stale old position instead of the
+--- current one. The one exception is before any jump has ever happened
+--- (`state.current_row == 0`): the search is inclusive of the cursor's
+--- own row then, so a conflict already sitting there (e.g. the file
+--- starts with one) is still found on the very first press instead of
+--- being mistaken for "the current one" and skipped. Returns false
+--- (leaving the view where it was) if there isn't a next conflict.
 function M.next_conflict(state)
-	local start_region = state.current_row > 0 and state.grid[state.current_row].region or nil
-	for i = state.current_row + 1, #state.grid do
+	local win = vim.api.nvim_get_current_win()
+	local eff_row = current_effective_row(state, win)
+	local reference_row, exclude_region
+	if state.current_row == 0 then
+		reference_row = eff_row - 1
+		exclude_region = nil
+	else
+		reference_row = eff_row
+		exclude_region = state.grid[eff_row] and state.grid[eff_row].region or nil
+	end
+
+	for i = reference_row + 1, #state.grid do
 		local row = state.grid[i]
-		if row.region ~= start_region and row_is_conflict(state, row) then
+		if row.region ~= exclude_region and row_is_conflict(state, row) then
 			goto_row(state, i)
 			return true
 		end
@@ -47,17 +98,25 @@ function M.next_conflict(state)
 	return false
 end
 
---- Moves to the first grid row of the previous Conflict region before the
---- current one. Returns false if there isn't one (including when nothing
---- has been navigated to yet).
+--- Moves to the first grid row of the previous Conflict region before
+--- wherever the cursor currently is — the mirror of `next_conflict`,
+--- including the inclusive-of-cursor search before any jump has happened.
+--- Returns false if there isn't one.
 function M.prev_conflict(state)
+	local win = vim.api.nvim_get_current_win()
+	local eff_row = current_effective_row(state, win)
+	local reference_row, exclude_region
 	if state.current_row == 0 then
-		return false
+		reference_row = eff_row + 1
+		exclude_region = nil
+	else
+		reference_row = eff_row
+		exclude_region = state.grid[eff_row] and state.grid[eff_row].region or nil
 	end
-	local start_region = state.grid[state.current_row].region
-	for i = state.current_row - 1, 1, -1 do
+
+	for i = reference_row - 1, 1, -1 do
 		local row = state.grid[i]
-		if row.region ~= start_region and row_is_conflict(state, row) then
+		if row.region ~= exclude_region and row_is_conflict(state, row) then
 			-- walk back to the first row of this region
 			local first = i
 			while first > 1 and state.grid[first - 1].region == row.region do
@@ -71,5 +130,6 @@ function M.prev_conflict(state)
 end
 
 M._goto_row = goto_row
+M._current_effective_row = current_effective_row
 
 return M
