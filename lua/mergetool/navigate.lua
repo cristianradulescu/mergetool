@@ -43,6 +43,60 @@ local function current_effective_row(state, win)
 	return view._lower_bound(eff, line0)
 end
 
+--- One quickfix entry per conflict region, anchored to the same real line
+--- the gutter sign uses: the conflict's own start line once it has real
+--- content, or the last real line before the gap while it's still
+--- undecided (an unresolved conflict's range is empty until decided, per
+--- the ownership-split rule — there's no line of its own to point at yet).
+local function conflict_qf_items(state)
+	local unresolved = {}
+	for _, idx in ipairs(state.session:unresolved_conflicts()) do
+		unresolved[idx] = true
+	end
+
+	local line_count = vim.api.nvim_buf_line_count(state.buffers.center)
+	local items = {}
+	for idx, region in ipairs(state.regions) do
+		if region.kind == "conflict" then
+			local range = state.session:result_range(idx)
+			local line0 = range.start == range["end"] and math.max(range.start - 1, 0) or range.start
+			line0 = math.min(line0, math.max(line_count - 1, 0))
+
+			table.insert(items, {
+				bufnr = state.buffers.center,
+				lnum = line0 + 1,
+				col = 1,
+				type = unresolved[idx] and "E" or "I",
+				text = unresolved[idx] and "unresolved conflict" or "resolved conflict",
+			})
+		end
+	end
+	return items
+end
+
+--- Populates a *new* quickfix list (pushed onto the stack, not replacing
+--- whatever the user already has open from something else - fugitive,
+--- grep, etc.) with one entry per conflict, so there's an at-a-glance
+--- overview of everything left to resolve on a large file, not just
+--- ]c/[c one at a time. Stores the new list's id on `state` so
+--- `refresh_quickfix` can update *this* list specifically later,
+--- regardless of what else changes the quickfix stack in the meantime.
+function M.populate_quickfix(state)
+	vim.fn.setqflist({}, " ", { title = "mergetool conflicts", items = conflict_qf_items(state) })
+	state.qf_id = vim.fn.getqflist({ nr = "$", id = 0 }).id
+end
+
+--- Updates the list `populate_quickfix` created - a silent no-op if it's
+--- since been closed or freed (`:colder`/`:chistory` past it, etc.).
+--- Called after every decide so resolved entries flip from unresolved to
+--- resolved without needing to re-open the list.
+function M.refresh_quickfix(state)
+	if not state.qf_id or state.qf_id == 0 then
+		return
+	end
+	pcall(vim.fn.setqflist, {}, "r", { id = state.qf_id, items = conflict_qf_items(state) })
+end
+
 --- Reports progress as "conflict <ordinal>/<total> (<N> unresolved)" —
 --- <ordinal> is `region_idx`'s position among every conflict-kind region in
 --- document order, not just among unresolved ones, so it stays stable as

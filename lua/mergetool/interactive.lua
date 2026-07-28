@@ -208,6 +208,7 @@ local function apply_decision(state, region_idx, side)
 		view.refresh_center_fillers(state)
 	end
 	refresh_signs(state, { region_idx })
+	navigate.refresh_quickfix(state)
 	navigate.notify_progress(state, region_idx)
 	return true
 end
@@ -222,6 +223,7 @@ function M.setup(state, opts)
 	state.sign_marks = {}
 	state.hl_marks = {}
 	refresh_signs(state)
+	navigate.populate_quickfix(state)
 
 	vim.api.nvim_buf_attach(state.buffers.center, false, {
 		on_lines = function(_, _, _, firstline, lastline, new_lastline)

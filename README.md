@@ -350,6 +350,14 @@ there instead of covering them) — useful orientation in a file with many
 unresolved)`, in a `vim.notify` message on every jump and every
 decision.
 
+Opening a conflict also pushes a quickfix list titled "mergetool
+conflicts" (`:copen` to see it) with one entry per conflict, marked `E`
+(unresolved) or `I` (resolved) — an at-a-glance overview for a large file
+with many conflicts, on top of `]c`/`[c`. It's a *new* list on the
+quickfix stack, so it doesn't clobber whatever you already had open from
+somewhere else (fugitive, grep, etc.) — `:colder`/`:cnewer` moves between
+them. Deciding a conflict updates that same list's entries in place.
+
 Once every conflict has a decision or a hand-edit, save normally:
 
 ```vim
