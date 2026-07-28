@@ -335,6 +335,13 @@ which side the center pane's content came from (`MergetoolOurs`,
 undecided conflict's blank gap in the center pane gets its own background
 (`MergetoolUnresolved`) so it doesn't just look empty — override any of
 these highlight groups in your own config if you want different colors.
+
+Jumping to a conflict (`]c`/`[c`) also highlights the exact word/token that
+differs within each paired-up line in `ours`/`theirs` (`MergetoolIntraline`,
+linked to `DiffText` by default) — computed lazily for whichever conflict
+you're currently on, never for the whole file up front, so it stays fast
+even with hundreds of conflicts.
+
 Once every conflict has a decision or a hand-edit, save normally:
 
 ```vim

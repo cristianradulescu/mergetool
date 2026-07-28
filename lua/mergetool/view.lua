@@ -12,6 +12,7 @@ local mergetool = require("mergetool")
 
 local ns = vim.api.nvim_create_namespace("mergetool_fillers")
 local conflict_hl_ns = vim.api.nvim_create_namespace("mergetool_conflict_hl")
+local intraline_ns = vim.api.nvim_create_namespace("mergetool_intraline")
 
 local M = {}
 
@@ -26,10 +27,16 @@ M.HL_OURS = "MergetoolOurs"
 M.HL_THEIRS = "MergetoolTheirs"
 M.HL_DIRTY = "MergetoolDirty"
 M.HL_UNRESOLVED = "MergetoolUnresolved"
+-- The exact differing sub-word span within a paired-up ours/theirs line —
+-- layered on top of HL_OURS/HL_THEIRS's whole-line background. DiffText is
+-- the standard vim/neovim group for precisely this ("the changed text
+-- within a changed line" in diff mode), so it's the natural default here.
+M.HL_INTRALINE = "MergetoolIntraline"
 vim.api.nvim_set_hl(0, M.HL_OURS, { link = "DiffChange", default = true })
 vim.api.nvim_set_hl(0, M.HL_THEIRS, { link = "DiffAdd", default = true })
 vim.api.nvim_set_hl(0, M.HL_DIRTY, { link = "DiffText", default = true })
 vim.api.nvim_set_hl(0, M.HL_UNRESOLVED, { link = "DiffDelete", default = true })
+vim.api.nvim_set_hl(0, M.HL_INTRALINE, { link = "DiffText", default = true })
 
 -- Wide enough to paint the full row for any reasonable window width — virt
 -- lines have no `hl_eol`-style "extend to end of line" option, so this is
@@ -216,6 +223,52 @@ local function highlight_conflicts(left_buf, right_buf, regions)
 	end
 end
 
+--- Paints the exact differing sub-word spans between `region_idx`'s
+--- paired-up ours/theirs lines — the sub-word diff `mergetool-core`
+--- computes but that, until now, nothing in this plugin ever rendered.
+--- Computed lazily, on demand, for whichever single conflict is currently
+--- in view (never for every conflict up front — see CLAUDE.md's "Lazy
+--- intra-line" rule: on a file with 200 conflicts that's the difference
+--- between instant and a hang). Always clears the previous highlighting
+--- first, since only one conflict's spans are ever shown at a time; a
+--- non-conflict (or missing) `region_idx` just clears and stops there.
+function M.highlight_intraline(state, region_idx)
+	local left_buf, right_buf = state.buffers.left, state.buffers.right
+	vim.api.nvim_buf_clear_namespace(left_buf, intraline_ns, 0, -1)
+	vim.api.nvim_buf_clear_namespace(right_buf, intraline_ns, 0, -1)
+
+	local region = state.regions[region_idx]
+	if not region or region.kind ~= "conflict" then
+		return
+	end
+
+	-- Clamp to the buffer's actual (EOL-stripped) line length: spans come
+	-- from the raw, byte-exact line the tokenizer saw, which may run up to
+	-- (or past, for a trailing empty match) the terminator bytes that
+	-- never made it into the displayed line.
+	local function paint(buf, line0, spans)
+		local text = vim.api.nvim_buf_get_lines(buf, line0, line0 + 1, false)[1]
+		if not text then
+			return
+		end
+		for _, span in ipairs(spans) do
+			local start_col = math.min(span.start, #text)
+			local end_col = math.min(span["end"], #text)
+			if end_col > start_col then
+				vim.api.nvim_buf_set_extmark(buf, intraline_ns, line0, start_col, {
+					end_col = end_col,
+					hl_group = M.HL_INTRALINE,
+				})
+			end
+		end
+	end
+
+	for _, pair in ipairs(state.session:intraline(region_idx)) do
+		paint(left_buf, pair.ours_line - 1, pair.ours_spans)
+		paint(right_buf, pair.theirs_line - 1, pair.theirs_spans)
+	end
+end
+
 --- Renames `buf` to `name`, first wiping out any stale buffer already
 --- holding that name (bufhidden=wipe means that's only ever a leftover
 --- from an earlier resolve of the same file that didn't get cleaned up —
@@ -367,6 +420,7 @@ end
 -- unlike ours/theirs, so it can't just be set once here at open time.
 M.conflict_hl_ns = conflict_hl_ns
 M.highlight_range = highlight_range
+M.intraline_ns = intraline_ns
 
 M._strip_eol = strip_eol
 M._compute_fillers = compute_fillers

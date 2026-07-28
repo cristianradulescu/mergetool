@@ -59,6 +59,7 @@ local function goto_row(state, row_idx)
 		end
 	end
 	state.current_row = row_idx
+	view.highlight_intraline(state, state.grid[row_idx].region)
 end
 
 local function row_is_conflict(state, row)
