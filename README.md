@@ -372,10 +372,10 @@ Once every conflict has a decision or a hand-edit, save normally:
 Saving writes the real file (this is a normal Neovim buffer, so any of
 the usual ways to write it work) and then automatically runs `git add` on
 it — that's the whole "resolve, save, stage" loop, no extra step needed.
-If you `:w` while conflicts remain, the file still saves; git just won't
-consider it resolved until every hunk has been decided one way or
-another (there's no hard block on saving early — that's intentional, it's
-still your file).
+If you `:w` while conflicts remain, the file still saves but is **not**
+staged (a notification says so), since `git add` is what marks it resolved
+for git. The save that resolves the last conflict stages it. Saving early
+is never blocked; it's still your file.
 
 When you're done, close the view from any of the three panes:
 
