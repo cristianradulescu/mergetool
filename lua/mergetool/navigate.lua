@@ -155,6 +155,20 @@ function M.refresh_quickfix(state)
 	pcall(vim.fn.setqflist, {}, "r", { id = state.qf_id, items = conflict_qf_items(state) })
 end
 
+--- Empties the list `populate_quickfix` created once the session closes,
+--- so a stray `:cnext` doesn't jump into the file using positions from
+--- a session that no longer exists. Empties it rather than freeing it,
+--- because freeing would mean `:chistory`/`:colder` past the user's own
+--- lists. The list is renamed so it's clear why it's empty.
+function M.release_quickfix(state)
+	if not state.qf_id or state.qf_id == 0 then
+		return
+	end
+	qf_states[state.qf_id] = nil
+	pcall(vim.fn.setqflist, {}, "r", { id = state.qf_id, items = {}, title = "mergetool conflicts (closed)" })
+	state.qf_id = nil
+end
+
 --- Reports progress as "conflict <ordinal>/<total> (<N> unresolved)" —
 --- <ordinal> is `region_idx`'s position among every conflict-kind region in
 --- document order, not just among unresolved ones, so it stays stable as

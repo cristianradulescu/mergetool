@@ -322,6 +322,7 @@ Default keymaps, active in all three windows unless you remap them:
 | `]c` / `[c` | jump to the next / previous conflict, keeping all three panes aligned |
 | `co` | accept **o**urs for the conflict under the cursor (center window only) |
 | `ct` | accept **t**heirs for the conflict under the cursor (center window only) |
+| `<leader>mq` | close the merge view (same as `:MergetoolClose`, see below) |
 
 You can also just edit the center buffer directly instead of using `co`/
 `ct` — type over a conflict, delete it, write something new. Either way
@@ -376,6 +377,27 @@ consider it resolved until every hunk has been decided one way or
 another (there's no hard block on saving early — that's intentional, it's
 still your file).
 
+When you're done, close the view from any of the three panes:
+
+```vim
+:MergetoolClose     " or <leader>mq
+```
+
+This closes **only the merge tab**: your other tabs, windows, and buffers
+stay as they were. If every conflict is resolved, it saves the result
+first (which stages it, as above). If any conflict is still unresolved, it
+refuses and tells you how many are left. `:MergetoolClose!` closes anyway
+without saving or staging. Your unsaved edits stay in the file's buffer,
+and the file stays unmerged in git.
+
+The center pane is your real file buffer, so it stays open after the tab
+closes. Closing removes everything mergetool attached to it: gutter signs,
+highlights, fillers, `]c`/`[c`/`co`/`ct`, and `:MergetoolClose` itself. Any
+buffer-local mapping mergetool had shadowed comes back, such as gitsigns'
+own `]c`. The "mergetool conflicts" quickfix list is emptied. The same
+cleanup runs if you leave some other way instead (`:tabclose`, or `:q` in
+each pane).
+
 ### Wiring up `git mergetool`
 
 `resolve()` above needs a conflict already recorded in the git index —
@@ -408,7 +430,10 @@ means git looks at *this process's exit status* to decide whether to
 stage `$MERGED`. Quit having decided (or hand-edited) every conflict and
 it exits `0` and git stages the file; quit with anything still marked `!`
 in the gutter and it exits nonzero (via `:cquit`) so git leaves the file
-unmerged instead of silently trusting a half-resolved file. There's no
+unmerged instead of silently trusting a half-resolved file. `:MergetoolClose`
+(or `<leader>mq`) is a shortcut for exactly this: it saves and quits once
+everything is resolved, refuses otherwise, and `:MergetoolClose!` quits
+with the nonzero status. There's no
 conflict-marker text for git to scan either way — `$MERGED` gets
 overwritten with the auto-resolved result the moment the tool opens — so
 `trustExitCode` isn't optional here, it's the only signal git has.

@@ -409,6 +409,9 @@ local function open_common(base_bytes, ours_bytes, theirs_bytes, center_path, fi
 		session = session,
 		grid = grid,
 		regions = regions,
+		-- The tab `:tabnew` just created, so closing can target exactly this
+		-- one even if the user has since switched to (or opened) others.
+		tabpage = vim.api.nvim_get_current_tabpage(),
 		windows = { left = left_win, center = center_win, right = right_win },
 		buffers = { left = left_buf, center = center_buf, right = right_buf },
 		eff_l = build_effective(grid, "l"),
@@ -457,6 +460,7 @@ end
 -- Exposed so interactive.lua can paint the center pane's range with the
 -- same namespace/helper — its range is dynamic (depends on decisions),
 -- unlike ours/theirs, so it can't just be set once here at open time.
+M.filler_ns = ns
 M.conflict_hl_ns = conflict_hl_ns
 M.highlight_range = highlight_range
 M.intraline_ns = intraline_ns

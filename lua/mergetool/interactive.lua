@@ -13,6 +13,8 @@ local M = {}
 
 local sign_ns = vim.api.nvim_create_namespace("mergetool_signs")
 
+local teardown
+
 local function side_lines(state, region, side)
 	local doc_lines = side == "ours" and state.session:ours_lines() or state.session:theirs_lines()
 	local doc_range = side == "ours" and region.ours or region.theirs
@@ -213,6 +215,33 @@ local function apply_decision(state, region_idx, side)
 	return true
 end
 
+--- Detaches the session from the center buffer, which is the user's real
+--- file buffer and stays open after the view closes: its signs,
+--- highlights, fillers, keymaps, command, autocmds, and quickfix list all
+--- go. Left/right need nothing: they're bufhidden=wipe, so they vanish
+--- with their windows. Idempotent; reached from M.close and from TabClosed.
+teardown = function(state)
+	if state.closed then
+		return
+	end
+	state.closed = true
+	local center = state.buffers.center
+
+	for _, prefix in ipairs({ "mergetool_scrollsync_", "mergetool_interactive_", "mergetool_close_" }) do
+		pcall(vim.api.nvim_del_augroup_by_name, prefix .. center)
+	end
+
+	if vim.api.nvim_buf_is_valid(center) then
+		for _, ns in ipairs({ sign_ns, view.filler_ns, view.conflict_hl_ns, view.intraline_ns, view.current_ns }) do
+			vim.api.nvim_buf_clear_namespace(center, ns, 0, -1)
+		end
+		keymaps.teardown(state)
+		pcall(vim.api.nvim_buf_del_user_command, center, "MergetoolClose")
+	end
+
+	navigate.release_quickfix(state)
+end
+
 --- Wires signs, `on_lines` -> `session:update`, and the default keymaps
 --- onto `state` (from `view.open` or `view.open_resolve`). `opts.on_write`,
 --- if given, runs after each `BufWritePost` on the center buffer (e.g.
@@ -227,6 +256,11 @@ function M.setup(state, opts)
 
 	vim.api.nvim_buf_attach(state.buffers.center, false, {
 		on_lines = function(_, _, _, firstline, lastline, new_lastline)
+			-- Returning true detaches: after close the center buffer is just
+			-- the user's file again, and edits must stop reaching the session.
+			if state.closed then
+				return true
+			end
 			if state.suppress_on_lines then
 				return
 			end
@@ -246,7 +280,27 @@ function M.setup(state, opts)
 		})
 	end
 
+	-- Catches every other way out of the tab (`:tabclose`, `:q` in each
+	-- pane, ...) so it gets the same teardown as M.close.
+	vim.api.nvim_create_autocmd("TabClosed", {
+		group = vim.api.nvim_create_augroup("mergetool_close_" .. state.buffers.center, { clear = true }),
+		callback = function()
+			if not vim.api.nvim_tabpage_is_valid(state.tabpage) then
+				teardown(state)
+			end
+		end,
+	})
+
+	for _, buf in pairs(state.buffers) do
+		vim.api.nvim_buf_create_user_command(buf, "MergetoolClose", function(cmd)
+			M.close(state, { force = cmd.bang })
+		end, { bang = true, desc = "mergetool: close the merge view (! to close with conflicts unresolved)" })
+	end
+
 	keymaps.setup(state, {
+		close = function()
+			M.close(state)
+		end,
 		next_conflict = function()
 			navigate.next_conflict(state)
 		end,
@@ -270,6 +324,68 @@ function M.setup(state, opts)
 			end
 		end,
 	})
+end
+
+--- Closes the merge view. Unless `opts.force`, refuses while any conflict
+--- is unresolved. Once everything is resolved it writes the center buffer
+--- first, which in resolve mode fires the usual BufWritePost `git add`.
+--- What closing means is up to the entry point: `state.on_close` if set
+--- (driver.lua quits nvim), otherwise close just this tab. Returns true
+--- if the view was closed.
+function M.close(state, opts)
+	opts = opts or {}
+	if state.closed then
+		return true
+	end
+	local center = state.buffers.center
+	local unresolved = #state.session:unresolved_conflicts()
+
+	if unresolved > 0 and not opts.force then
+		vim.notify(
+			string.format(
+				"mergetool: %d conflict(s) still unresolved — resolve them, or :MergetoolClose! to close anyway",
+				unresolved
+			),
+			vim.log.levels.WARN
+		)
+		return false
+	end
+
+	if unresolved == 0 and vim.api.nvim_buf_is_valid(center) and vim.bo[center].modified then
+		local ok, err = pcall(vim.api.nvim_buf_call, center, function()
+			vim.cmd("write")
+		end)
+		if not ok then
+			vim.notify("mergetool: not closing, write failed: " .. tostring(err), vim.log.levels.ERROR)
+			return false
+		end
+	end
+
+	if state.on_close then
+		state.on_close(state, unresolved)
+		return true
+	end
+
+	-- Teardown first, so the TabClosed handler finds nothing left to do.
+	teardown(state)
+
+	if vim.api.nvim_tabpage_is_valid(state.tabpage) then
+		if #vim.api.nvim_list_tabpages() > 1 then
+			-- `!` hides rather than refuses a still-modified center buffer
+			-- (the force-close case): the buffer, unsaved edits included,
+			-- stays in the buffer list exactly as the user left it.
+			vim.cmd(vim.api.nvim_tabpage_get_number(state.tabpage) .. "tabclose!")
+		else
+			-- Can't close the last tab; drop the side panes and leave the
+			-- result window as an ordinary window on the file.
+			for _, win in ipairs({ state.windows.left, state.windows.right }) do
+				if vim.api.nvim_win_is_valid(win) then
+					pcall(vim.api.nvim_win_close, win, true)
+				end
+			end
+		end
+	end
+	return true
 end
 
 M._apply_decision = apply_decision

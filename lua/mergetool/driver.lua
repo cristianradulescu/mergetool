@@ -34,6 +34,13 @@ end
 function M.run(base_path, local_path, remote_path, merged_path)
 	local state = view.open_resolve(read_file(base_path), read_file(local_path), read_file(remote_path), merged_path)
 
+	-- This nvim exists only for this one file, so closing the view means
+	-- exiting. The exit code is git's only signal (trustExitCode): a forced
+	-- close with conflicts left must look like "gave up", not "resolved".
+	state.on_close = function(_, unresolved)
+		vim.cmd(unresolved > 0 and "cquit 1" or "qall")
+	end
+
 	interactive.setup(state)
 
 	vim.api.nvim_create_autocmd("VimLeavePre", {
