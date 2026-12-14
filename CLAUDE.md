@@ -74,6 +74,7 @@ lua/mergetool/         # Neovim plugin. No algorithm lives here (see Conventions
   keymaps.lua          # default buffer-local keymaps
   resolve.lua          # entry point: resolve a conflict already in the git index
   driver.lua           # `git mergetool` entry point: reads $BASE/$LOCAL/$REMOTE/$MERGED
+plugin/mergetool.lua   # defines :Mergetool only; everything else loads lazily
 corpus/                # harvested real conflicts (gitignored, see scripts/)
 scripts/harvest.sh     # replays historical merges to build the corpus
 fuzz/                  # cargo-fuzz targets

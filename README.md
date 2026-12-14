@@ -230,6 +230,7 @@ and let the `build` hook compile the native module for you:
 {
   "cristianradulescu/mergetool",
   build = "cargo build --workspace --release",
+  cmd = "Mergetool",
   keys = {
     {
       "<leader>gm",
@@ -257,6 +258,7 @@ build it yourself with `make build`/`make release`, since lazy.nvim's
 {
   dir = "/path/to/conflict-tool",
   name = "mergetool",
+  cmd = "Mergetool",
   keys = { --[[ same as above ]] },
 }
 ```
@@ -269,10 +271,18 @@ to your `runtimepath`:
 vim.opt.runtimepath:append("/path/to/conflict-tool")
 ```
 
-There's no `:Mergetool` user command yet, so for now you call into Lua
-directly (or use `git mergetool` — see below, which is generally the more
-convenient path). After a `git merge` (or `rebase`/`cherry-pick`) leaves a
-file conflicted:
+After a `git merge` (or `rebase`/`cherry-pick`) leaves a file conflicted,
+open it (from fugitive's status window, say) and run:
+
+```vim
+:Mergetool              " the current buffer's file
+:Mergetool path/to/file " or any file
+```
+
+It works from a fugitive buffer too (`fugitive://…`, resolved to the
+worktree file), and runs git from the file's own directory, so nvim's cwd
+doesn't matter. Running it on a file that already has a merge view open
+jumps back to that tab. From Lua:
 
 ```lua
 local state = require("mergetool.resolve").resolve("path/to/conflicted_file.rs")

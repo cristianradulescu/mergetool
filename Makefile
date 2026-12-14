@@ -39,6 +39,7 @@ lua-test: build
 	nvim --headless -u NONE -l scripts/test_quickfix.lua
 	nvim --headless -u NONE -l scripts/test_quickfix_jump.lua
 	nvim --headless -u NONE -l scripts/test_close.lua
+	nvim --headless -u NONE -l scripts/test_mergetool_command.lua
 
 # Short local fuzz smoke tests (60s each), not full campaigns. Requires
 # cargo-fuzz and a nightly toolchain; see CLAUDE.md's Testing section.
